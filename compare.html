@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Сравнение товаров — Delight Focus</title>
+  <meta name="description" content="Сравнение светильников и оборудования Delight Focus по характеристикам: мощность, цветовая температура, степень защиты, угол луча, длина и цена.">
+  <meta name="theme-color" content="#070707">
+  <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body data-page="compare" data-header="solid" id="top">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div id="site-header"></div>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero__inner">
+          <nav class="breadcrumbs" aria-label="Хлебные крошки">
+            <a href="index.html">Главная</a><span aria-hidden="true">/</span><a href="catalog.html">Каталог</a><span aria-hidden="true">/</span><span aria-current="page">Сравнение</span>
+          </nav>
+          <span class="eyebrow eyebrow--accent">Сравнение товаров</span>
+          <h1 class="h1 page-hero__title">Характеристики <em>рядом</em></h1>
+          <p class="lead page-hero__lead">Добавьте к сравнению до четырёх позиций — таблица подсветит строки, где товары отличаются, чтобы было проще выбрать.</p>
+        </div>
+      </div>
+      <svg class="page-hero__reticle" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+        <circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="52" stroke-dasharray="3 7"/><circle cx="100" cy="100" r="24"/>
+        <path d="M100 0v58M100 142v58M0 100h58M142 100h58"/><circle cx="100" cy="100" r="4.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </section>
+
+    <section class="page-section">
+      <div class="container">
+        <div id="compareRoot">
+          <p class="lead">Загрузка списка сравнения…</p>
+        </div>
+        <div class="catalog-note">
+          <p><b>Что сравнивать?</b> Для одного фасада обычно выбирают между прожекторами разной мощности и оптикой или между линейным и заливающим светом. Если сомневаетесь — сравните пару вариантов и покажите расчёт инженеру.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <a class="btn btn--primary btn--sm" href="catalog.html">Перейти в каталог</a>
+            <a class="btn btn--outline btn--sm" href="calculator.html">Калькулятор подсветки</a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+</body>
+</html>

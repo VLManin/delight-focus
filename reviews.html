@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Отзывы клиентов — Delight Focus</title>
+  <meta name="description" content="Отзывы застройщиков, управляющих компаний, отелей и монтажных организаций о работе с Delight Focus: архитектурная подсветка зданий, оборудование, монтаж и сервис.">
+  <meta name="theme-color" content="#070707">
+  <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body data-page="reviews" data-header="solid" id="top">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div id="site-header"></div>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero__inner">
+          <nav class="breadcrumbs" aria-label="Хлебные крошки">
+            <a href="index.html">Главная</a><span aria-hidden="true">/</span><span aria-current="page">Отзывы</span>
+          </nav>
+          <span class="eyebrow eyebrow--accent">Отзывы</span>
+          <h1 class="h1 page-hero__title">Что говорят <em>клиенты</em></h1>
+          <p class="lead page-hero__lead">Застройщики, управляющие компании, отели, архитекторы и монтажные бригады — все, кто видел наши объекты не только на рендерах, но и в ночной пусконаладке.</p>
+        </div>
+      </div>
+      <svg class="page-hero__reticle" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+        <circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="52" stroke-dasharray="3 7"/><circle cx="100" cy="100" r="24"/>
+        <path d="M100 0v58M100 142v58M0 100h58M142 100h58"/><circle cx="100" cy="100" r="4.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </section>
+
+    <section class="page-section" id="reviewsRoot">
+      <div class="container">
+        <div class="reviews-summary" id="reviewsSummary"></div>
+        <div class="reviews-grid" id="reviewsGrid"></div>
+      </div>
+    </section>
+
+    <section class="section section--tight section--band" id="reviewFormSection">
+      <div class="container">
+        <div class="contact-grid">
+          <div class="contact-info reveal">
+            <span class="section-head__index">Оставить отзыв</span>
+            <h2 class="h2">Работали с нами? <em>Расскажите</em></h2>
+            <p class="lead">Нам важна обратная связь после каждого объекта: она помогает улучшать сервис и честно показывать будущим клиентам, как всё устроено.</p>
+            <div class="contact-list">
+              <div class="contact-item"><span class="contact-item__label">Телефон</span><a class="contact-item__value" href="tel:+79612202040">+7 961 220-20-40</a></div>
+              <div class="contact-item"><span class="contact-item__label">E-mail</span><a class="contact-item__value" href="mailto:delight_focus@mail.ru">delight_focus@mail.ru</a></div>
+            </div>
+            <span class="mono">Отзыв публикуется сразу и сохраняется в вашем браузере (демо-режим без сервера)</span>
+          </div>
+
+          <div class="form-card reveal" data-delay="1">
+            <div class="form-card__head">
+              <h3>Ваш отзыв</h3>
+              <p>Оцените работу по пятибалльной шкале и расскажите, что было важно для вас.</p>
+            </div>
+            <form class="form-grid" id="reviewForm" novalidate>
+              <div class="field">
+                <label for="rvName">Имя <span class="req">*</span></label>
+                <input class="input" id="rvName" name="name" type="text" autocomplete="name" placeholder="Как вас представить">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="rvCity">Город</label>
+                <input class="input" id="rvCity" name="city" type="text" autocomplete="address-level2" placeholder="Махачкала">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="rvRole">Кто вы</label>
+                <input class="input" id="rvRole" name="role" type="text" placeholder="Застройщик, архитектор, монтажник…">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="rvProject">Проект</label>
+                <select class="select" id="rvProject" name="project"></select>
+              </div>
+              <div class="field field--full">
+                <span class="label-like">Оценка <span class="req">*</span></span>
+                <div class="rating-input" role="radiogroup" aria-label="Оценка">
+                  <label><input type="radio" name="rvRating" value="5" checked><span>5</span></label>
+                  <label><input type="radio" name="rvRating" value="4"><span>4</span></label>
+                  <label><input type="radio" name="rvRating" value="3"><span>3</span></label>
+                  <label><input type="radio" name="rvRating" value="2"><span>2</span></label>
+                  <label><input type="radio" name="rvRating" value="1"><span>1</span></label>
+                </div>
+              </div>
+              <div class="field field--full">
+                <label for="rvText">Отзыв <span class="req">*</span></label>
+                <textarea class="textarea" id="rvText" name="text" rows="5" placeholder="Что понравилось, как прошёл монтаж, как работает свет на объекте"></textarea>
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field field--full">
+                <label class="checkbox">
+                  <input type="checkbox" id="rvConsent" name="consent">
+                  <span class="checkbox__box"></span>
+                  <span>Согласен с <a href="privacy.html" target="_blank" rel="noopener">политикой конфиденциальности</a> и публикацией отзыва <span style="color:var(--accent)">*</span></span>
+                </label>
+              </div>
+              <div class="field field--full">
+                <div class="form-status" role="status" aria-live="polite"></div>
+              </div>
+              <div class="field field--full">
+                <button class="btn btn--primary" type="submit">Опубликовать отзыв
+                  <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+</body>
+</html>

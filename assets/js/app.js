@@ -71,8 +71,12 @@
     favorites: 'df_favorites_v1',
     orders: 'df_orders_v1',
     leads: 'df_leads_v1',
-    promo: 'df_promo_v1'
+    promo: 'df_promo_v1',
+    compare: 'df_compare_v1',
+    reviews: 'df_reviews_v1'
   };
+
+  var COMPARE_MAX = DF.compareMax || 4;
 
   function getUsers() { var v = store.get(KEYS.users, []); return Array.isArray(v) ? v : []; }
   function saveUsers(users) { store.set(KEYS.users, users); }
@@ -92,6 +96,31 @@
   }
   function getOrders() { var v = store.get(KEYS.orders, []); return Array.isArray(v) ? v : []; }
   function saveOrders(orders) { store.set(KEYS.orders, orders); }
+  function getKit(id) {
+    return (DF.kits || []).filter(function (k) { return k.id === id; })[0] || null;
+  }
+  function getPost(id) {
+    return (DF.posts || []).filter(function (p) { return p.id === id; })[0] || null;
+  }
+
+  /* --- B2B: партнёрский прайс ------------------------------------------- */
+
+  function partnerInfo() {
+    var u = state.user;
+    if (u && u.partner && u.partner.code && Number(u.partner.discount) > 0) return u.partner;
+    return null;
+  }
+
+  /* Цена, по которой товар реально попадает в корзину: розница или партнёрский прайс. */
+  function unitPrice(product) {
+    if (!product) return 0;
+    var p = partnerInfo();
+    return p ? Math.round(product.price * (1 - p.discount / 100)) : product.price;
+  }
+
+  function partnerSaving(product) {
+    return Math.max(0, product.price - unitPrice(product));
+  }
 
   /* ========================================================================
      Состояние
@@ -101,6 +130,7 @@
     cart: [],
     favorites: [],
     promo: '',
+    compare: [],
     user: null
   };
 
@@ -120,34 +150,76 @@
     state.favorites = Array.isArray(rawFav) ? rawFav.filter(function (id) { return !!getProduct(id); }) : [];
     var rawPromo = store.get(KEYS.promo, '');
     state.promo = rawPromo && DF.promos[rawPromo] ? rawPromo : '';
+    var rawCompare = store.get(KEYS.compare, []);
+    state.compare = Array.isArray(rawCompare)
+      ? rawCompare.filter(function (id, i, arr) { return !!getProduct(id) && arr.indexOf(id) === i; }).slice(0, COMPARE_MAX)
+      : [];
     state.user = currentUser();
   }
 
   function saveCart() { store.set(KEYS.cart, state.cart); }
   function saveFavorites() { store.set(KEYS.favorites, state.favorites); }
   function savePromo() { if (state.promo) store.set(KEYS.promo, state.promo); else store.remove(KEYS.promo); }
+  function saveCompare() { store.set(KEYS.compare, state.compare); }
 
   function cartCount() {
     return state.cart.reduce(function (sum, item) { return sum + item.qty; }, 0);
   }
 
+  /* Скидка комплекта: применяется, если в корзине есть все позиции комплекта в нужном количестве. */
+  function kitForCart(cartItems) {
+    var best = null;
+    (DF.kits || []).forEach(function (kit) {
+      var ok = true;
+      var sum = 0;
+      kit.items.forEach(function (ki) {
+        var line = cartItems.filter(function (it) { return it.id === ki.id; })[0];
+        var product = getProduct(ki.id);
+        if (!product || !line || line.qty < ki.qty) { ok = false; return; }
+        sum += unitPrice(product) * ki.qty;
+      });
+      if (!ok || sum <= 0) return;
+      var disc = Math.round(sum * kit.discount / 100);
+      if (!best || disc > best.discount) best = { id: kit.id, name: kit.name, percent: kit.discount, discount: disc };
+    });
+    return best;
+  }
+
   function cartDetails() {
     var items = state.cart.map(function (item) {
       var product = getProduct(item.id);
-      return product ? { id: item.id, qty: item.qty, product: product } : null;
+      return product ? { id: item.id, qty: item.qty, product: product, unit: unitPrice(product) } : null;
     }).filter(Boolean);
-    var subtotal = items.reduce(function (sum, item) { return sum + item.product.price * item.qty; }, 0);
+    var subtotal = items.reduce(function (sum, item) { return sum + item.unit * item.qty; }, 0);
+    var retailSubtotal = items.reduce(function (sum, item) { return sum + item.product.price * item.qty; }, 0);
     var promo = state.promo && DF.promos[state.promo] ? DF.promos[state.promo] : null;
     var promoEligible = !!(promo && subtotal >= (promo.min || 0));
-    var discount = promoEligible ? Math.round(subtotal * promo.value / 100) : 0;
+    var promoDiscount = promoEligible ? Math.round(subtotal * promo.value / 100) : 0;
+    var kit = kitForCart(state.cart);
+    var discount = 0, discountLabel = '', discountKind = '';
+    if (kit && kit.discount >= promoDiscount) {
+      discount = kit.discount;
+      discountLabel = 'Комплект «' + kit.name + '» · −' + kit.percent + '%';
+      discountKind = 'kit';
+    } else if (promoDiscount > 0) {
+      discount = promoDiscount;
+      discountLabel = 'Промокод ' + state.promo;
+      discountKind = 'promo';
+    }
     return {
       items: items,
       count: items.reduce(function (sum, item) { return sum + item.qty; }, 0),
       subtotal: subtotal,
+      retailSubtotal: retailSubtotal,
+      partnerDiscount: Math.max(0, retailSubtotal - subtotal),
       promo: promo,
       promoCode: state.promo,
       promoEligible: promoEligible,
-      discount: discount
+      promoDiscount: promoDiscount,
+      kit: kit,
+      discount: discount,
+      discountLabel: discountLabel,
+      discountKind: discountKind
     };
   }
 
@@ -189,7 +261,17 @@
     chat: '<path d="M4 5h16v11H9l-5 4V5Z"/><path d="M8 9.5h8M8 12.8h5"/>',
     eye: '<path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/>',
     lock: '<rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
-    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 13h9.2l.9-13M10 11v5.5M14 11v5.5"/>'
+    trash: '<path d="M4 7h16M9 7V4.5h6V7M6.5 7l.9 13h9.2l.9-13M10 11v5.5M14 11v5.5"/>',
+    compare: '<rect x="4" y="5" width="6" height="14" rx="1"/><rect x="14" y="5" width="6" height="14" rx="1"/><path d="M10 12h4"/>',
+    calculator: '<rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 7.5h7M8.5 12h.01M12 12h.01M15.5 12h.01M8.5 16h.01M12 16h.01M15.5 16h.01"/>',
+    printer: '<path d="M7 8V4h10v4M7 17H5a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="7" y="14" width="10" height="6"/>',
+    download: '<path d="M12 4v11M7 11l5 5 5-5M5 20h14"/>',
+    file: '<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4M9 12h6M9 16h6"/>',
+    repeat: '<path d="M4 12a8 8 0 0 1 13.6-5.7L20 8M20 4v4h-4M20 12a8 8 0 0 1-13.6 5.7L4 16M4 20v-4h4"/>',
+    layers: '<path d="m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 17l9 5 9-5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    minus: '<path d="M5 12h14"/>',
+    building: '<path d="M4 21V8l8-5 8 5v13M9 21v-5h6v5M8 11h.01M12 11h.01M16 11h.01M8 14h.01M16 14h.01"/>'
   };
 
   function icon(name, cls) {
@@ -334,18 +416,27 @@
               '</nav>' +
             '</div>' +
             '<div class="footer-col">' +
-              '<span class="footer-col__title">Контакты</span>' +
-              '<a href="' + esc(DF.brand.phoneHref) + '">' + esc(DF.brand.phone) + '</a>' +
-              '<a href="mailto:' + esc(DF.brand.email) + '">' + esc(DF.brand.email) + '</a>' +
-              '<a href="' + esc(DF.brand.telegram) + '" target="_blank" rel="noopener">Telegram ' + esc(DF.brand.telegramLabel) + '</a>' +
-              '<span>' + esc(DF.brand.address) + '</span>' +
+              '<span class="footer-col__title">Сервисы</span>' +
+              '<a href="calculator.html">Калькулятор подсветки</a>' +
+              '<a href="kits.html">Готовые комплекты</a>' +
+              '<a href="compare.html">Сравнение товаров</a>' +
+              '<a href="blog.html">Блог о подсветке</a>' +
             '</div>' +
             '<div class="footer-col">' +
               '<span class="footer-col__title">Клиентам</span>' +
               '<a href="account.html">Личный кабинет</a>' +
               '<a href="cart.html">Корзина и заказ</a>' +
+              '<a href="reviews.html">Отзывы</a>' +
+              '<a href="warranty.html">Гарантия и сертификаты</a>' +
               '<a href="partners.html">Стать партнёром</a>' +
               '<span>' + esc(DF.brand.hours) + '</span>' +
+            '</div>' +
+            '<div class="footer-col">' +
+              '<span class="footer-col__title">Контакты</span>' +
+              '<a href="' + esc(DF.brand.phoneHref) + '">' + esc(DF.brand.phone) + '</a>' +
+              '<a href="mailto:' + esc(DF.brand.email) + '">' + esc(DF.brand.email) + '</a>' +
+              '<a href="' + esc(DF.brand.telegram) + '" target="_blank" rel="noopener">Telegram ' + esc(DF.brand.telegramLabel) + '</a>' +
+              '<span>' + esc(DF.brand.address) + '</span>' +
             '</div>' +
           '</div>' +
         '</div>' +
@@ -539,6 +630,119 @@
     if (PAGE === 'account' && state.user) renderAccountPage();
   }
 
+  /* Добавляет в корзину список позиций [{id, qty}] без отдельных уведомлений. */
+  function addItemsToCart(list) {
+    var added = 0;
+    var limited = 0;
+    (list || []).forEach(function (it) {
+      var product = getProduct(it.id);
+      if (!product) return;
+      var max = product.stock > 0 ? product.stock : 99;
+      var amount = Math.max(1, parseInt(it.qty, 10) || 1);
+      var existing = state.cart.filter(function (c) { return c.id === it.id; })[0];
+      var cur = existing ? existing.qty : 0;
+      var next = Math.min(max, cur + amount);
+      if (next > cur) added += next - cur;
+      if (next - cur < amount) limited++;
+      if (existing) existing.qty = next;
+      else state.cart.push({ id: it.id, qty: next });
+    });
+    saveCart();
+    refreshHeaderActions();
+    return { added: added, limited: limited };
+  }
+
+  /* ========================================================================
+     Сравнение товаров
+     ======================================================================== */
+
+  function isCompared(id) { return state.compare.indexOf(id) !== -1; }
+
+  function toggleCompare(id) {
+    var product = getProduct(id);
+    if (!product) return;
+    var exists = isCompared(id);
+    if (exists) {
+      state.compare = state.compare.filter(function (c) { return c !== id; });
+    } else {
+      if (state.compare.length >= COMPARE_MAX) {
+        toast('Можно сравнить не более ' + COMPARE_MAX + ' товаров. Уберите одну позицию из списка.');
+        return;
+      }
+      state.compare.push(id);
+    }
+    saveCompare();
+    syncCompareUI();
+    toast(exists ? product.name + ' — убрано из сравнения' : product.name + ' — добавлено к сравнению');
+  }
+
+  function removeCompare(id) {
+    state.compare = state.compare.filter(function (c) { return c !== id; });
+    saveCompare();
+    syncCompareUI();
+  }
+
+  function clearCompare() {
+    state.compare = [];
+    saveCompare();
+    syncCompareUI();
+  }
+
+  function compareTrayHTML() {
+    if (!state.compare.length || PAGE === 'compare') return '';
+    var items = state.compare.map(getProduct).filter(Boolean);
+    return '<div class="compare-tray__inner">' +
+      '<span class="compare-tray__title">' + icon('compare') + ' Сравнение <b>' + items.length + '</b> / ' + COMPARE_MAX + '</span>' +
+      '<ul class="compare-tray__items">' +
+        items.map(function (p) {
+          return '<li><img src="' + p.image + '" alt="" width="40" height="30"><span>' + esc(p.name) + '</span>' +
+            '<button type="button" data-compare-remove="' + p.id + '" aria-label="Убрать из сравнения: ' + esc(p.name) + '">' + icon('close') + '</button></li>';
+        }).join('') +
+      '</ul>' +
+      '<div class="compare-tray__actions">' +
+        '<button class="btn btn--ghost btn--sm" type="button" data-compare-clear>Очистить</button>' +
+        '<a class="btn btn--primary btn--sm" href="compare.html?ids=' + encodeURIComponent(state.compare.join(',')) + '">Сравнить</a>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function syncCompareUI() {
+    $$('[data-toggle-compare]').forEach(function (btn) {
+      var on = isCompared(btn.getAttribute('data-toggle-compare'));
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+      var lbl = btn.querySelector('[data-compare-label]');
+      if (lbl) lbl.textContent = on ? 'В сравнении' : 'Сравнить';
+    });
+    var tray = document.getElementById('compareTray');
+    if (PAGE === 'compare') {
+      if (tray) tray.hidden = true;
+      document.body.classList.remove('has-compare-tray');
+    } else if (state.compare.length) {
+      if (!tray) {
+        tray = document.createElement('div');
+        tray.id = 'compareTray';
+        tray.className = 'compare-tray';
+        tray.setAttribute('role', 'region');
+        tray.setAttribute('aria-label', 'Сравнение товаров');
+        document.body.appendChild(tray);
+      }
+      tray.innerHTML = compareTrayHTML();
+      tray.hidden = false;
+      document.body.classList.add('has-compare-tray');
+    } else {
+      if (tray) tray.hidden = true;
+      document.body.classList.remove('has-compare-tray');
+    }
+    var link = document.getElementById('catalogCompareLink');
+    if (link) {
+      link.hidden = !state.compare.length;
+      link.setAttribute('href', 'compare.html?ids=' + encodeURIComponent(state.compare.join(',')));
+      var cnt = document.getElementById('catalogCompareCount');
+      if (cnt) cnt.textContent = state.compare.length;
+    }
+  }
+
   /* ========================================================================
      Разметка: проекты и товары
      ======================================================================== */
@@ -554,7 +758,7 @@
     var desc = opts.main ? '<p class="project-card__desc">' + esc(project.tagline) + '</p>' : '';
     var attrs = opts.linkToModal
       ? 'href="#' + project.id + '" data-project-open="' + project.id + '"'
-      : 'href="projects.html#' + project.id + '"';
+      : 'href="case.html?id=' + project.id + '"';
     return '<a class="project-card reveal" ' + attrs + (opts.delay ? ' data-delay="' + opts.delay + '"' : '') + ' aria-label="' + esc(project.title) + ' — открыть проект">' +
       '<span class="project-card__media">' +
         '<img class="project-card__img' + projectImageClass(project) + '" src="' + project.image + '" alt="' + esc(project.title + ', ' + project.city + ' — архитектурная подсветка') + '" loading="lazy" width="1280" height="853">' +
@@ -567,19 +771,26 @@
         '<span class="project-card__meta"><span>' + esc(project.city) + '</span><span>' + esc(project.year) + '</span><span>' + esc(project.temp) + '</span></span>' +
         '<span class="project-card__title">' + esc(project.title) + '</span>' +
         desc +
-        '<span class="project-card__more">Смотреть проект ' + icon('arrowUpRight') + '</span>' +
+        '<span class="project-card__more">Смотреть кейс ' + icon('arrowUpRight') + '</span>' +
       '</span>' +
     '</a>';
   }
 
   function productCardHTML(product) {
     var fav = state.favorites.indexOf(product.id) !== -1;
+    var cmp = isCompared(product.id);
+    var partner = partnerInfo();
+    var price = unitPrice(product);
     var discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
     var badges = '';
     if (product.badge) badges += '<span class="badge">' + esc(product.badge) + '</span>';
-    if (discount > 0) badges += '<span class="badge badge--muted">−' + discount + '%</span>';
+    if (partner) badges += '<span class="badge badge--partner">Партнёрская цена</span>';
+    else if (discount > 0) badges += '<span class="badge badge--muted">−' + discount + '%</span>';
     var low = product.stock > 0 && product.stock <= 10;
     var stockText = product.stock > 0 ? 'В наличии: ' + product.stock + ' шт.' : 'Под заказ';
+    var priceHTML = partner
+      ? '<span class="price__old">' + money(product.price) + '</span><span class="price__partner">' + money(price) + '</span>'
+      : (product.oldPrice ? '<span class="price__old">' + money(product.oldPrice) + '</span>' : '') + '<span>' + money(price) + '</span>';
     return '<article class="product-card" data-product-id="' + product.id + '">' +
       '<div class="product-card__media">' +
         '<a href="product.html?id=' + product.id + '" aria-label="' + esc(product.name) + ' — подробнее">' +
@@ -587,7 +798,10 @@
         '</a>' +
         (badges ? '<div class="product-card__badges">' + badges + '</div>' : '') +
       '</div>' +
-      '<button class="fav-btn' + (fav ? ' is-active' : '') + '" type="button" data-toggle-fav="' + product.id + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="Добавить в избранное: ' + esc(product.name) + '">' + icon('heart') + '</button>' +
+      '<div class="product-card__tools">' +
+        '<button class="fav-btn' + (fav ? ' is-active' : '') + '" type="button" data-toggle-fav="' + product.id + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="Добавить в избранное: ' + esc(product.name) + '">' + icon('heart') + '</button>' +
+        '<button class="cmp-btn' + (cmp ? ' is-active' : '') + '" type="button" data-toggle-compare="' + product.id + '" aria-pressed="' + (cmp ? 'true' : 'false') + '" aria-label="Добавить к сравнению: ' + esc(product.name) + '" title="К сравнению">' + icon('compare') + '</button>' +
+      '</div>' +
       '<div class="product-card__body">' +
         '<span class="product-card__cat">' + esc(product.category) + '</span>' +
         '<h3 class="product-card__title"><a href="product.html?id=' + product.id + '">' + esc(product.name) + '</a></h3>' +
@@ -595,7 +809,7 @@
         '<ul class="product-card__specs">' + product.shortSpecs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' +
         '<div class="product-card__foot">' +
           '<div>' +
-            '<div class="price">' + (product.oldPrice ? '<span class="price__old">' + money(product.oldPrice) + '</span>' : '') + '<span>' + money(product.price) + '</span></div>' +
+            '<div class="price">' + priceHTML + '</div>' +
             '<span class="product-card__stock' + (low ? ' product-card__stock--low' : '') + '">' + stockText + '</span>' +
           '</div>' +
           '<button class="add-btn" type="button" data-add-cart="' + product.id + '" aria-label="Добавить в корзину: ' + esc(product.name) + '">' + icon('cartPlus') + '</button>' +
@@ -702,7 +916,10 @@
         '</div></div>' : '') +
         '<div class="pm-cta">' +
           '<p>Хотите такой же свет для своего объекта? Подготовим концепцию и расчёт под вашу задачу.</p>' +
-          '<a class="btn btn--primary" href="contacts.html?project=' + encodeURIComponent(project.title) + '">Обсудить похожий проект ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+          '<div class="pm-cta__actions">' +
+            '<a class="btn btn--outline" href="case.html?id=' + project.id + '">Страница кейса: до и после</a>' +
+            '<a class="btn btn--primary" href="contacts.html?project=' + encodeURIComponent(project.title) + '">Обсудить похожий проект ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+          '</div>' +
         '</div>' +
       '</div>';
   }
@@ -758,6 +975,10 @@
       window.addEventListener('resize', sync);
       window.setTimeout(sync, 60);
     }
+
+    var kitsHost = document.getElementById('homeKits');
+    if (kitsHost) kitsHost.innerHTML = (DF.kits || []).map(function (k) { return kitCardHTML(k, { compact: true }); }).join('');
+    initLightTypes();
 
     bindLeadForm(document.getElementById('leadForm'), 'Заявка с главной');
   }
@@ -821,19 +1042,47 @@
      Страница каталога
      ======================================================================== */
 
-  var catalogState = { category: 'Все', sort: 'popular', query: '' };
+  var catalogState = { category: 'Все', sort: 'popular', query: '', attrs: { power: [], temp: [], ip: [], beam: [], length: [] } };
+
+  function productMatchesFacet(p, key, values) {
+    if (!values || !values.length) return true;
+    var a = p.attrs || {};
+    if (key === 'power') {
+      var w = Number(a.power) || 0;
+      return values.some(function (v) {
+        if (v === 'lt20') return w > 0 && w < 20;
+        if (v === '20-50') return w >= 20 && w <= 50;
+        if (v === '50-100') return w > 50 && w <= 100;
+        if (v === 'gt100') return w > 100;
+        return false;
+      });
+    }
+    if (key === 'temp') return values.some(function (v) { return (a.temps || []).indexOf(v) !== -1; });
+    if (key === 'ip') return values.indexOf(a.ip) !== -1;
+    if (key === 'beam') return values.some(function (v) { return (a.beam || []).indexOf(v) !== -1; });
+    if (key === 'length') return values.some(function (v) { return String(a.length || 0) === String(v); });
+    return true;
+  }
+
+  function facetsApplied() {
+    return Object.keys(catalogState.attrs).some(function (k) { return catalogState.attrs[k].length > 0; });
+  }
 
   function filteredProducts() {
     var q = catalogState.query.trim().toLowerCase();
     var list = DF.products.filter(function (p) {
       var inCat = catalogState.category === 'Все' || p.category === catalogState.category;
       if (!inCat) return false;
+      var keys = Object.keys(catalogState.attrs);
+      for (var i = 0; i < keys.length; i++) {
+        if (!productMatchesFacet(p, keys[i], catalogState.attrs[keys[i]])) return false;
+      }
       if (!q) return true;
       var hay = [p.name, p.category, p.tagline, p.description, p.shortSpecs.join(' '), p.badge].join(' ').toLowerCase();
       return hay.indexOf(q) !== -1;
     });
-    if (catalogState.sort === 'price-asc') list.sort(function (a, b) { return a.price - b.price; });
-    else if (catalogState.sort === 'price-desc') list.sort(function (a, b) { return b.price - a.price; });
+    if (catalogState.sort === 'price-asc') list.sort(function (a, b) { return unitPrice(a) - unitPrice(b); });
+    else if (catalogState.sort === 'price-desc') list.sort(function (a, b) { return unitPrice(b) - unitPrice(a); });
     else if (catalogState.sort === 'rating') list.sort(function (a, b) { return b.rating - a.rating || b.reviews - a.reviews; });
     else if (catalogState.sort === 'new') {
       list.sort(function (a, b) {
@@ -843,6 +1092,96 @@
       });
     }
     return list;
+  }
+
+  function facetLabel(groupKey, value) {
+    var group = (DF.facets || []).filter(function (g) { return g.key === groupKey; })[0];
+    if (!group) return value;
+    var opt = group.options.filter(function (o) { return o.value === value; })[0];
+    return opt ? opt.label : value;
+  }
+
+  function renderFacets() {
+    var host = document.getElementById('catalogFacets');
+    if (!host) return;
+    host.innerHTML = (DF.facets || []).map(function (group) {
+      var opts = group.options.map(function (o) {
+        var n = DF.products.filter(function (p) { return productMatchesFacet(p, group.key, [o.value]); }).length;
+        if (!n) return '';
+        return '<button class="facet-chip" type="button" data-facet-group="' + group.key + '" data-facet-value="' + esc(o.value) + '" aria-pressed="false">' + esc(o.label) + ' <small>' + n + '</small></button>';
+      }).join('');
+      return '<div class="facet-group"><span class="facet-group__label">' + esc(group.label) + '</span><div class="facet-group__opts">' + opts + '</div></div>';
+    }).join('');
+    var active = document.getElementById('catalogActiveFilters');
+    if (active) {
+      active.addEventListener('click', function (e) {
+        var rm = e.target.closest('[data-facet-remove]');
+        if (rm) {
+          var parts = rm.getAttribute('data-facet-remove').split('|');
+          toggleFacet(parts[0], parts[1], false);
+          return;
+        }
+        if (e.target.closest('#catalogFacetReset')) resetFacets();
+      });
+    }
+  }
+
+  function syncFacetUI() {
+    $$('[data-facet-group]').forEach(function (btn) {
+      var on = catalogState.attrs[btn.getAttribute('data-facet-group')].indexOf(btn.getAttribute('data-facet-value')) !== -1;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+    var active = document.getElementById('catalogActiveFilters');
+    if (active) {
+      var chips = [];
+      Object.keys(catalogState.attrs).forEach(function (key) {
+        catalogState.attrs[key].forEach(function (val) {
+          chips.push('<button class="chip chip--active-filter" type="button" data-facet-remove="' + key + '|' + esc(val) + '" aria-label="Убрать фильтр: ' + esc(facetLabel(key, val)) + '">' + esc(facetLabel(key, val)) + ' ' + icon('close') + '</button>');
+        });
+      });
+      active.hidden = !chips.length;
+      if (chips.length) {
+        active.innerHTML = '<span class="facet-active__label">Выбранные параметры:</span>' + chips.join('') + '<button class="link-btn facet-reset" type="button" id="catalogFacetReset">Сбросить параметры</button>';
+      } else {
+        active.innerHTML = '';
+      }
+    }
+    var toggle = document.getElementById('catalogFacetToggle');
+    if (toggle) {
+      var count = Object.keys(catalogState.attrs).reduce(function (s, k) { return s + catalogState.attrs[k].length; }, 0);
+      var cnt = toggle.querySelector('small');
+      if (cnt) cnt.textContent = count ? count : '';
+      toggle.classList.toggle('is-active', count > 0);
+    }
+  }
+
+  function toggleFacet(key, value, force) {
+    var arr = catalogState.attrs[key];
+    if (!arr) return;
+    var idx = arr.indexOf(value);
+    var on = typeof force === 'boolean' ? force : idx === -1;
+    if (on && idx === -1) arr.push(value);
+    else if (!on && idx !== -1) arr.splice(idx, 1);
+    renderCatalog();
+  }
+
+  function resetFacets() {
+    Object.keys(catalogState.attrs).forEach(function (k) { catalogState.attrs[k] = []; });
+    renderCatalog();
+  }
+
+  function resetCatalogFilters() {
+    catalogState.category = 'Все';
+    catalogState.query = '';
+    if (catalogState.sort !== 'popular') {
+      catalogState.sort = 'popular';
+      var sortEl = document.getElementById('catalogSort');
+      if (sortEl) sortEl.value = 'popular';
+    }
+    resetFacets();
+    var searchInput = document.getElementById('catalogSearch');
+    if (searchInput) searchInput.value = '';
   }
 
   function renderCatalog() {
@@ -856,6 +1195,8 @@
     if (empty) empty.hidden = list.length > 0;
     var chips = $$('[data-catalog-category]');
     chips.forEach(function (chip) { chip.classList.toggle('is-active', chip.getAttribute('data-catalog-category') === catalogState.category); });
+    syncFacetUI();
+    syncCompareUI();
   }
 
   function initCatalogPage() {
@@ -870,6 +1211,7 @@
         return '<button class="chip' + (cat === catalogState.category ? ' is-active' : '') + '" type="button" data-catalog-category="' + esc(cat) + '">' + esc(cat) + ' <small>' + n + '</small></button>';
       }).join('');
     }
+    renderFacets();
     var search = document.getElementById('catalogSearch');
     if (search) {
       search.value = catalogState.query;
@@ -883,6 +1225,16 @@
       sort.addEventListener('change', function () {
         catalogState.sort = sort.value;
         renderCatalog();
+      });
+    }
+    var facetToggle = document.getElementById('catalogFacetToggle');
+    var facetPanel = document.getElementById('catalogFacetPanel');
+    if (facetToggle && facetPanel) {
+      facetToggle.addEventListener('click', function () {
+        var open = facetPanel.hidden;
+        facetPanel.hidden = !open;
+        facetToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        facetPanel.classList.toggle('is-open', open);
       });
     }
     renderCatalog();
@@ -906,6 +1258,15 @@
     if (metaDesc) metaDesc.setAttribute('content', product.name + ' — ' + product.tagline + ' Цена ' + money(product.price) + ', гарантия 5 лет, доставка по России.');
     var discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
     var fav = state.favorites.indexOf(product.id) !== -1;
+    var cmp = isCompared(product.id);
+    var partner = partnerInfo();
+    var price = unitPrice(product);
+    var priceHTML = '<div class="product-price">' +
+        '<span class="product-price__now">' + money(price) + '</span>' +
+        (partner
+          ? '<span class="product-price__old">' + money(product.price) + '</span><span class="product-price__save">партнёрский прайс −' + partner.discount + '%</span>'
+          : (product.oldPrice ? '<span class="product-price__old">' + money(product.oldPrice) + '</span><span class="product-price__save">выгода ' + discount + '%</span>' : '')) +
+      '</div>';
     var related = DF.products.filter(function (p) { return p.id !== product.id && p.category === product.category; })
       .concat(DF.products.filter(function (p) { return p.id !== product.id && p.category !== product.category; })).slice(0, 3);
 
@@ -931,10 +1292,7 @@
           '</div>' +
           '<h1 class="product-info__title">' + esc(product.name) + '</h1>' +
           '<p class="product-info__tagline">' + esc(product.tagline) + '</p>' +
-          '<div class="product-price">' +
-            '<span class="product-price__now">' + money(product.price) + '</span>' +
-            (product.oldPrice ? '<span class="product-price__old">' + money(product.oldPrice) + '</span><span class="product-price__save">выгода ' + discount + '%</span>' : '') +
-          '</div>' +
+          priceHTML +
           '<ul class="product-short-specs">' + product.shortSpecs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' +
           '<p class="product-info__desc">' + esc(product.description) + '</p>' +
           '<div class="buy-row">' +
@@ -946,11 +1304,16 @@
             '<button class="btn btn--primary" type="button" data-add-cart="' + product.id + '" data-use-qty="true" data-label="В корзину">' + icon('cartPlus', 'btn__icon') + '<span>В корзину</span></button>' +
             '<button class="btn btn--outline" type="button" id="buyNowBtn">Купить сразу ' + icon('arrowRight', 'btn__icon') + '</button>' +
             '<button class="fav-btn' + (fav ? ' is-active' : '') + '" type="button" data-toggle-fav="' + product.id + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="Добавить в избранное" style="position:static;width:52px;height:52px;background:transparent">' + icon('heart') + '</button>' +
+            '<button class="btn btn--ghost cmp-toggle' + (cmp ? ' is-active' : '') + '" type="button" data-toggle-compare="' + product.id + '" aria-pressed="' + (cmp ? 'true' : 'false') + '">' + icon('compare', 'btn__icon') + '<span data-compare-label>' + (cmp ? 'В сравнении' : 'Сравнить') + '</span></button>' +
           '</div>' +
           '<div class="product-perks">' +
             '<div class="perk">' + icon('truck') + '<span>Доставка по России<br>бесплатно от ' + money(FREE_DELIVERY_FROM) + '</span></div>' +
             '<div class="perk">' + icon('shield') + '<span>Гарантия<br>до 5 лет</span></div>' +
             '<div class="perk">' + icon('chat') + '<span>Помощь инженера<br>с подбором и расчётом</span></div>' +
+          '</div>' +
+          '<div class="product-links">' +
+            '<a class="arrow-link" href="calculator.html">Рассчитать комплект на фасад ' + icon('arrowUpRight') + '</a>' +
+            '<a class="arrow-link" href="kits.html">Готовые комплекты ' + icon('arrowUpRight') + '</a>' +
           '</div>' +
         '</div>' +
       '</div>' +
@@ -1158,7 +1521,7 @@
             '<button class="cart-item__remove" type="button" data-cart-remove="' + p.id + '">Удалить</button>' +
           '</div>' +
         '</div>' +
-        '<div class="cart-item__price"><span>' + money(p.price * it.qty) + '</span><small>' + money(p.price) + ' / шт.</small></div>' +
+        '<div class="cart-item__price"><span>' + money(it.unit * it.qty) + '</span><small>' + money(it.unit) + ' / шт.' + (it.unit !== p.price ? ' · розница ' + money(p.price) : '') + '</small></div>' +
       '</article>';
     }).join('');
   }
@@ -1166,20 +1529,12 @@
   function cartSummaryHTML() {
     var details = cartDetails();
     var totals = computeTotals(checkoutState.delivery, details);
-    var rows = '';
-    rows += '<div class="summary-row"><span>Товары (' + details.count + ')</span><b>' + money(details.subtotal) + '</b></div>';
-    if (details.discount > 0) {
-      rows += '<div class="summary-row summary-row--discount"><span>Скидка ' + esc(details.promoCode) + '</span><b>−' + money(details.discount) + '</b></div>';
-    }
-    rows += '<div class="summary-row"><span>Доставка</span><b>' + (checkoutState.delivery === 'pickup' ? 'Самовывоз' : (totals.deliveryCost === 0 ? 'Бесплатно' : money(totals.deliveryCost))) + '</b></div>';
-    rows += '<div class="summary-row summary-row--total"><span>К оплате</span><b>' + money(totals.total) + '</b></div>';
-
     var promoBlock;
     if (details.promoCode && details.promo) {
       var note = details.promoEligible
-        ? esc(details.promoCode) + ' · ' + esc(details.promo.label)
+        ? esc(details.promoCode) + ' · ' + esc(details.promo.label) + (details.kit && details.discountKind === 'kit' ? ' — уступает скидке комплекта' : '')
         : esc(details.promoCode) + ' · ' + esc(details.promo.label) + ' — пока не применён: минимальная сумма заказа ' + money(details.promo.min);
-      promoBlock = '<div class="promo-applied' + (details.promoEligible ? '' : ' promo-applied--off') + '"><span>' + note + '</span><button type="button" data-promo-remove>Убрать</button></div>';
+      promoBlock = '<div class="promo-applied' + (details.promoEligible && details.discountKind === 'promo' ? '' : ' promo-applied--off') + '"><span>' + note + '</span><button type="button" data-promo-remove>Убрать</button></div>';
     } else {
       promoBlock = '<div class="promo-form">' +
           '<input class="input" id="promoInput" type="text" placeholder="Промокод" aria-label="Промокод" autocomplete="off" maxlength="20">' +
@@ -1187,11 +1542,30 @@
         '</div>' +
         '<p class="summary-note" id="promoHint">Есть промокод? Введите его здесь — скидка пересчитается сразу.</p>';
     }
+    var rows = '';
+    if (details.partnerDiscount > 0) {
+      var pInfo = partnerInfo();
+      rows += '<div class="summary-row"><span>Товары по рознице (' + details.count + ')</span><b>' + money(details.retailSubtotal) + '</b></div>';
+      rows += '<div class="summary-row summary-row--discount"><span>Партнёрский прайс −' + (pInfo ? pInfo.discount : 0) + '%</span><b>−' + money(details.partnerDiscount) + '</b></div>';
+    } else {
+      rows += '<div class="summary-row"><span>Товары (' + details.count + ')</span><b>' + money(details.subtotal) + '</b></div>';
+    }
+    if (details.discount > 0) {
+      rows += '<div class="summary-row summary-row--discount"><span>' + esc(details.discountLabel) + '</span><b>−' + money(details.discount) + '</b></div>';
+    }
+    rows += '<div class="summary-row"><span>Доставка</span><b>' + (checkoutState.delivery === 'pickup' ? 'Самовывоз' : (totals.deliveryCost === 0 ? 'Бесплатно' : money(totals.deliveryCost))) + '</b></div>';
+    rows += '<div class="summary-row summary-row--total"><span>К оплате</span><b>' + money(totals.total) + '</b></div>';
+
     return '<div class="summary-card">' +
       '<h2>Итого</h2>' +
       '<div class="summary-rows">' + rows + '</div>' +
       promoBlock +
+      (details.kit && details.discountKind !== 'kit' && details.discount > 0 && details.kit.discount > details.promoDiscount
+        ? '<p class="summary-note">В корзине собран комплект «' + esc(details.kit.name) + '» — его скидка ' + details.kit.percent + '% выгоднее промокода и применится автоматически, если убрать промокод.</p>'
+        : '') +
       '<p class="summary-note">Бесплатная доставка по России при заказе от ' + money(FREE_DELIVERY_FROM) + '. Самовывоз из Махачкалы — бесплатно.</p>' +
+      '<a class="btn btn--outline btn--block" href="offer.html?cart=1&print=1" target="_blank" rel="noopener">' + icon('download', 'btn__icon') + 'Скачать КП (PDF)</a>' +
+      '<p class="summary-note">Откроется печатная форма коммерческого предложения. В диалоге печати выберите «Сохранить как PDF».</p>' +
     '</div>';
   }
 
@@ -1309,7 +1683,9 @@
       '</div>' +
       '<div class="order-success__actions">' +
         '<a class="btn btn--primary" href="account.html#orders">Личный кабинет ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
-        '<a class="btn btn--outline" href="catalog.html">Продолжить покупки</a>' +
+        '<a class="btn btn--outline" href="offer.html?order=' + encodeURIComponent(order.id) + '&print=1" target="_blank" rel="noopener">' + icon('download', 'btn__icon') + 'КП (PDF)</a>' +
+        '<a class="btn btn--outline" href="docs.html?order=' + encodeURIComponent(order.id) + '&type=invoice">Счёт для оплаты</a>' +
+        '<a class="btn btn--ghost" href="catalog.html">Продолжить покупки</a>' +
       '</div>' +
     '</div>';
   }
@@ -1452,15 +1828,22 @@
     var user = state.user;
     if (!details.items.length || !user) { renderCartPage(); return; }
     var totals = computeTotals(checkoutState.delivery, details);
+    var pInfo = partnerInfo();
     var order = {
       id: nextOrderId(),
       email: user.email,
       items: details.items.map(function (it) {
-        return { id: it.product.id, name: it.product.name, price: it.product.price, qty: it.qty, image: it.product.image };
+        return { id: it.product.id, name: it.product.name, price: it.unit, retail: it.product.price, qty: it.qty, image: it.product.image };
       }),
       subtotal: totals.subtotal,
+      retailSubtotal: details.retailSubtotal,
+      partnerDiscount: details.partnerDiscount,
+      partner: pInfo ? { code: pInfo.code, discount: pInfo.discount } : null,
       discount: totals.discount,
-      promo: details.discount > 0 ? details.promoCode : '',
+      discountLabel: details.discountLabel,
+      discountKind: details.discountKind,
+      promo: details.discount > 0 && details.discountKind === 'promo' ? details.promoCode : '',
+      kit: details.discount > 0 && details.discountKind === 'kit' && details.kit ? { id: details.kit.id, name: details.kit.name, percent: details.kit.percent } : null,
       deliveryCost: totals.deliveryCost,
       total: totals.total,
       deliveryMethod: checkoutState.delivery,
@@ -1550,24 +1933,45 @@
     var items = order.items.map(function (it) {
       return '<div class="order-item"><span><a class="order-item__link" href="product.html?id=' + it.id + '">' + esc(it.name) + '</a> <b>× ' + it.qty + '</b></span><b>' + money(it.price * it.qty) + '</b></div>';
     }).join('');
+    var discountText = order.discountLabel || (order.promo ? 'Промокод ' + order.promo : (order.discount ? 'Скидка' : ''));
     var meta = '<span>Доставка: ' + esc(order.deliveryLabel) + (order.deliveryMethod === 'delivery' && order.customer.city ? ', ' + esc(order.customer.city) : '') + '</span>' +
       '<span>Оплата: ' + esc(order.paymentLabel) + '</span>' +
-      (order.promo ? '<span>Промокод: ' + esc(order.promo) + '</span>' : '') +
-      (order.discount ? '<span>Скидка: −' + money(order.discount) + '</span>' : '');
+      (order.partner ? '<span>Партнёрский прайс: −' + order.partner.discount + '%</span>' : '') +
+      (order.discount ? '<span>' + esc(discountText) + ': −' + money(order.discount) + '</span>' : '');
     var payLabel = order.payment === 'card' ? 'Оплатить · демо' : 'Отметить оплату · демо';
+    var oid = encodeURIComponent(order.id);
+    var docs = '<div class="order-card__docs">' +
+      '<span class="order-card__docs-label">Документы:</span>' +
+      '<a class="doc-link" href="offer.html?order=' + oid + '&print=1" target="_blank" rel="noopener">' + icon('download') + 'КП</a>' +
+      '<a class="doc-link" href="docs.html?order=' + oid + '&type=invoice">' + icon('file') + 'Счёт</a>' +
+      '<a class="doc-link" href="docs.html?order=' + oid + '&type=spec">' + icon('file') + 'Спецификация</a>' +
+      '<a class="doc-link" href="docs.html?order=' + oid + '&type=upd">' + icon('file') + 'УПД (образец)</a>' +
+    '</div>';
     return '<article class="order-card" data-order-id="' + esc(order.id) + '">' +
       '<div class="order-card__head">' +
         '<div><div class="order-card__num">Заказ № ' + esc(order.id) + '</div><div class="order-card__date">' + esc(formatDate(order.createdAt)) + '</div></div>' +
         '<span class="status-chip ' + st.cls + '">' + esc(st.label) + '</span>' +
       '</div>' +
       '<div class="order-card__items">' + items + '</div>' +
+      docs +
       '<div class="order-card__foot">' +
         '<div class="order-card__meta">' + meta + '</div>' +
         '<div class="order-card__pay"><span class="order-card__total">' + money(order.total) + '</span>' +
+          '<button class="btn btn--outline btn--sm" type="button" data-repeat-order="' + esc(order.id) + '">' + icon('repeat', 'btn__icon') + 'Повторить заказ</button>' +
           (canPay ? '<button class="btn btn--ghost btn--sm" type="button" data-pay-order="' + esc(order.id) + '" title="Демо-режим: имитация оплаты, деньги не списываются">' + payLabel + '</button>' : '') +
         '</div>' +
       '</div>' +
     '</article>';
+  }
+
+  function repeatOrder(id) {
+    if (!state.user) return;
+    var order = getOrders().filter(function (o) { return o.id === id && o.email === state.user.email; })[0];
+    if (!order) return;
+    var res = addItemsToCart(order.items.map(function (it) { return { id: it.id, qty: it.qty }; }));
+    if (!res.added) { toast('Все позиции заказа уже в корзине в максимальном количестве'); return; }
+    if (res.limited) toast('Часть позиций добавлена в пределах наличия на складе');
+    window.location.href = 'cart.html';
   }
 
   function profilePanelHTML(tab) {
@@ -1619,12 +2023,109 @@
     '</section>';
   }
 
+  function b2bPanelHTML(tab) {
+    var p = partnerInfo();
+    var orders = userOrders();
+    var head = '<div class="panel-head panel-head--flush"><div><h2>B2B-раздел</h2><p>Партнёрский прайс, персональные скидки, счета и закрывающие документы, повторный заказ.</p></div></div>';
+    if (!p) {
+      var codes = Object.keys(DF.partnerCodes || {}).map(function (code) {
+        var c = DF.partnerCodes[code];
+        return '<li><code>' + esc(code) + '</code><span>−' + c.discount + '% · ' + esc(c.label) + '</span></li>';
+      }).join('');
+      return '<section class="account-panel' + (tab === 'b2b' ? ' is-active' : '') + '" data-account-panel="b2b">' + head +
+        '<div class="b2b-lock">' +
+          '<span class="b2b-lock__icon" aria-hidden="true">' + icon('building') + '</span>' +
+          '<h3>Активируйте партнёрский доступ</h3>' +
+          '<p>Введите партнёрский код, который выдаёт менеджер после заключения договора или регистрации проекта. После активации цены в каталоге и корзине пересчитаются по партнёрскому прайсу, а в заказах появятся документы.</p>' +
+          '<form id="partnerActivateForm" class="b2b-form" novalidate>' +
+            '<div class="field"><label for="partnerCodeInput">Партнёрский код <span class="req">*</span></label>' +
+              '<div class="b2b-form__row"><input class="input" id="partnerCodeInput" name="code" type="text" autocomplete="off" spellcheck="false" placeholder="Например, FOCUS-B2B" maxlength="24"><button class="btn btn--primary" type="submit">Активировать</button></div>' +
+              '<span class="field__error" role="alert"></span></div>' +
+            '<div class="form-status" role="status" aria-live="polite"></div>' +
+          '</form>' +
+          '<div class="b2b-demo"><span class="mono">Демо-коды для проверки:</span><ul>' + codes + '</ul></div>' +
+          '<p class="summary-note">Нет кода? <a class="arrow-link" href="partners.html">Оставить партнёрскую заявку ' + icon('arrowUpRight') + '</a></p>' +
+        '</div>' +
+      '</section>';
+    }
+    var priceRows = DF.products.map(function (pr) {
+      var u = unitPrice(pr);
+      return '<tr><td><a href="product.html?id=' + pr.id + '">' + esc(pr.name) + '</a></td><td>' + esc(pr.category) + '</td><td class="mono">' + money(pr.price) + '</td><td class="mono b2b-price">' + money(u) + '</td><td class="mono b2b-save">−' + Math.round((pr.price - u) / pr.price * 100) + '%</td></tr>';
+    }).join('');
+    var docOrders = orders.slice(0, 6);
+    var docsBody = docOrders.length
+      ? '<div class="b2b-docs">' + docOrders.map(function (o) {
+          var oid = encodeURIComponent(o.id);
+          return '<div class="b2b-doc-row"><div><b>Заказ № ' + esc(o.id) + '</b><span>' + esc(formatDate(o.createdAt)) + ' · ' + money(o.total) + '</span></div>' +
+            '<div class="b2b-doc-row__links">' +
+              '<a class="doc-link" href="offer.html?order=' + oid + '&print=1" target="_blank" rel="noopener">' + icon('download') + 'КП</a>' +
+              '<a class="doc-link" href="docs.html?order=' + oid + '&type=invoice">' + icon('file') + 'Счёт</a>' +
+              '<a class="doc-link" href="docs.html?order=' + oid + '&type=spec">' + icon('file') + 'Спецификация</a>' +
+              '<a class="doc-link" href="docs.html?order=' + oid + '&type=upd">' + icon('file') + 'УПД</a>' +
+              '<button class="btn btn--outline btn--sm" type="button" data-repeat-order="' + esc(o.id) + '">' + icon('repeat', 'btn__icon') + 'Повторить</button>' +
+            '</div></div>';
+        }).join('') + '</div>'
+      : '<div class="b2b-docs-empty"><p>Заказов пока нет. Оформите первый заказ — счёт, спецификация и УПД появятся здесь автоматически.</p><a class="btn btn--primary btn--sm" href="catalog.html">Каталог по партнёрскому прайсу ' + icon('arrowUpRight', 'btn__icon') + '</a></div>';
+    return '<section class="account-panel' + (tab === 'b2b' ? ' is-active' : '') + '" data-account-panel="b2b">' + head +
+      '<div class="b2b-card">' +
+        '<div class="b2b-card__main">' +
+          '<span class="eyebrow eyebrow--accent">Партнёрский доступ активен</span>' +
+          '<h3>Код <code>' + esc(p.code) + '</code> · скидка <em>−' + p.discount + '%</em></h3>' +
+          '<p>' + esc(p.label || 'Партнёр') + '. Скидка действует на весь каталог и суммируется с комплектами только по правилу большей скидки. С ' + esc(formatDateLong(p.since || new Date().toISOString())) + '</p>' +
+        '</div>' +
+        '<div class="b2b-card__side"><button class="btn btn--ghost btn--sm" type="button" data-partner-off>Отключить партнёрский прайс</button><span class="mono">Демо-режим · без серверной проверки</span></div>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-head"><div><h3>Партнёрский прайс</h3><p>Цены, которые применяются в каталоге и корзине, пока активен доступ.</p></div></div>' +
+        '<div class="table-scroll"><table class="b2b-table"><thead><tr><th>Товар</th><th>Категория</th><th>Розница</th><th>Ваша цена</th><th>Выгода</th></tr></thead><tbody>' + priceRows + '</tbody></table></div>' +
+      '</div>' +
+      '<div class="panel"><div class="panel-head"><div><h3>Документы по заказам</h3><p>Коммерческое предложение, счёт на оплату, спецификация и образец УПД. Все документы — печатные шаблоны: сохраняются в PDF через диалог печати браузера.</p></div></div>' + docsBody + '</div>' +
+    '</section>';
+  }
+
+  function handlePartnerActivate(e) {
+    e.preventDefault();
+    var form = e.currentTarget;
+    var input = document.getElementById('partnerCodeInput');
+    clearFieldError(input);
+    clearFormStatus(form);
+    var code = String(input.value || '').trim().toUpperCase();
+    if (!code) { setFieldError(input, 'Введите партнёрский код'); setFormStatus(form, 'Проверьте выделенные поля.', 'error'); input.focus(); return; }
+    var info = (DF.partnerCodes || {})[code];
+    if (!info) {
+      setFieldError(input, 'Код не найден или просрочен');
+      setFormStatus(form, 'Код «' + code + '» не найден. Уточните код у менеджера или оставьте заявку на странице «Партнёрам».', 'error');
+      input.focus();
+      return;
+    }
+    var users = getUsers();
+    var user = users.filter(function (u) { return u.email === state.user.email; })[0];
+    if (!user) return;
+    user.partner = { code: code, discount: info.discount, label: info.label, since: new Date().toISOString() };
+    saveUsers(users);
+    state.user = user;
+    syncCompareUI();
+    renderAccountPage('b2b');
+    toast('Партнёрский доступ активирован: скидка ' + info.discount + '% на весь каталог');
+  }
+
+  function partnerOff() {
+    var users = getUsers();
+    var user = users.filter(function (u) { return u.email === state.user.email; })[0];
+    if (!user) return;
+    delete user.partner;
+    saveUsers(users);
+    state.user = user;
+    renderAccountPage('b2b');
+    toast('Партнёрский прайс отключён');
+  }
+
   function dashboardHTML(tab) {
     var user = state.user;
     if (!user) return '';
     var orders = userOrders();
     var ordersSum = orders.reduce(function (sum, o) { return sum + (Number(o.total) || 0); }, 0);
     var favCount = state.favorites.length;
+    var p = partnerInfo();
     var navBtn = function (id, label, count) {
       return '<button class="account-nav__btn' + (tab === id ? ' is-active' : '') + '" type="button" data-account-tab="' + id + '"' + (tab === id ? ' aria-current="true"' : '') + '>' + label + '<span>' + count + '</span></button>';
     };
@@ -1634,12 +2135,14 @@
           '<div class="account-user">' +
             '<span class="account-avatar" aria-hidden="true">' + esc(initials(user.name)) + '</span>' +
             '<div><div class="account-user__name">' + esc(user.name) + '</div><div class="account-user__email">' + esc(user.email) + '</div></div>' +
+            (p ? '<span class="badge badge--partner b2b-badge">Партнёр · −' + p.discount + '%</span>' : '') +
             '<span class="mono">Клиент с ' + esc(formatDateLong(user.createdAt)) + '</span>' +
           '</div>' +
           '<nav class="account-nav" aria-label="Разделы личного кабинета">' +
             navBtn('profile', 'Профиль', '') +
             navBtn('orders', 'Мои заказы', orders.length) +
             navBtn('favorites', 'Избранное', favCount) +
+            navBtn('b2b', p ? 'B2B-раздел' : 'B2B-доступ', p ? '−' + p.discount + '%' : '') +
             '<button class="account-nav__btn account-nav__btn--exit" type="button" data-account-action="logout"><span>Выйти из аккаунта</span>' + icon('arrowRight') + '</button>' +
           '</nav>' +
         '</aside>' +
@@ -1652,6 +2155,7 @@
           profilePanelHTML(tab) +
           ordersPanelHTML(tab, orders) +
           favoritesPanelHTML(tab) +
+          b2bPanelHTML(tab) +
         '</div>' +
       '</div>';
   }
@@ -1733,8 +2237,10 @@
     if (first) first.focus();
   }
 
+  var ACCOUNT_TABS = ['profile', 'orders', 'favorites', 'b2b'];
+
   function switchAccountTab(id) {
-    if (['profile', 'orders', 'favorites'].indexOf(id) === -1) return;
+    if (ACCOUNT_TABS.indexOf(id) === -1) return;
     accountState.tab = id;
     $$('[data-account-tab]').forEach(function (b) {
       var on = b.getAttribute('data-account-tab') === id;
@@ -1754,9 +2260,11 @@
       attachAuthForms();
       return;
     }
-    if (tab === 'profile' || tab === 'orders' || tab === 'favorites') accountState.tab = tab;
+    if (ACCOUNT_TABS.indexOf(tab) !== -1) accountState.tab = tab;
     root.innerHTML = dashboardHTML(accountState.tab);
     bindDashboardForms();
+    var pf = document.getElementById('partnerActivateForm');
+    if (pf) pf.addEventListener('submit', handlePartnerActivate);
     initPhoneMasks(root);
   }
 
@@ -1764,12 +2272,12 @@
     accountState.next = safeNext(qsParam('next'));
     accountState.authTab = qsParam('tab') === 'register' ? 'register' : 'login';
     var hash = window.location.hash.replace('#', '');
-    accountState.tab = (hash === 'orders' || hash === 'favorites' || hash === 'profile') ? hash : 'profile';
+    accountState.tab = ACCOUNT_TABS.indexOf(hash) !== -1 ? hash : 'profile';
     renderAccountPage();
     window.addEventListener('hashchange', function () {
       if (!state.user) return;
       var h = window.location.hash.replace('#', '');
-      switchAccountTab((h === 'orders' || h === 'favorites' || h === 'profile') ? h : 'profile');
+      switchAccountTab(ACCOUNT_TABS.indexOf(h) !== -1 ? h : 'profile');
     });
   }
 
@@ -1963,6 +2471,1039 @@
   }
 
   /* ========================================================================
+     Готовые комплекты
+     ======================================================================== */
+
+  function kitPricing(kit) {
+    var retail = 0, total = 0;
+    kit.items.forEach(function (it) {
+      var p = getProduct(it.id);
+      if (!p) return;
+      retail += p.price * it.qty;
+      total += unitPrice(p) * it.qty;
+    });
+    var price = Math.round(total * (1 - kit.discount / 100));
+    return { retail: retail, total: total, price: price, saving: Math.max(0, retail - price) };
+  }
+
+  function kitCardHTML(kit, opts) {
+    opts = opts || {};
+    var pr = kitPricing(kit);
+    var itemsHTML = kit.items.map(function (it) {
+      var p = getProduct(it.id);
+      if (!p) return '';
+      return '<li><a href="product.html?id=' + p.id + '">' + esc(p.name) + '</a><span>× ' + it.qty + '</span><b class="mono">' + money(unitPrice(p) * it.qty) + '</b></li>';
+    }).join('');
+    var img = '<div class="kit-card__media"><img src="' + kit.image + '" alt="' + esc(kit.name) + ' — пример объекта" loading="lazy" width="720" height="480"><span class="kit-card__badge">' + esc(kit.badge) + '</span><span class="kit-card__discount">−' + kit.discount + '%</span></div>';
+    var title = opts.compact
+      ? '<a href="kits.html#kit-' + kit.id + '">' + esc(kit.name) + '</a>'
+      : esc(kit.name);
+    var suits = opts.compact ? '' : '<div class="kit-card__suits">' + kit.suits.map(function (s) { return '<span class="chip chip--static">' + esc(s) + '</span>'; }).join('') + '</div>';
+    return '<article class="kit-card' + (opts.compact ? ' kit-card--compact' : '') + (opts.highlight ? ' is-highlight' : '') + '"' + (opts.compact ? '' : ' id="kit-' + kit.id + '"') + ' data-kit="' + kit.id + '">' +
+      img +
+      '<div class="kit-card__body">' +
+        '<h3 class="kit-card__title">' + title + '</h3>' +
+        '<p class="kit-card__tagline">' + esc(kit.tagline) + '</p>' +
+        (opts.compact ? '' : '<p class="kit-card__desc">' + esc(kit.description) + '</p>') +
+        suits +
+        '<ul class="kit-card__items">' + itemsHTML + '</ul>' +
+        '<div class="kit-card__price">' +
+          '<div class="kit-card__price-main"><span class="kit-card__price-label">Цена комплекта</span><b>' + money(pr.price) + '</b>' +
+            '<small>розница ' + money(pr.retail) + ' · выгода ' + money(pr.saving) + '</small></div>' +
+          '<button class="btn btn--primary btn--sm" type="button" data-add-kit="' + kit.id + '">' + icon('cartPlus', 'btn__icon') + '<span>В корзину комплектом</span></button>' +
+        '</div>' +
+      '</div>' +
+    '</article>';
+  }
+
+  function addKitToCart(id) {
+    var kit = getKit(id);
+    if (!kit) return;
+    var res = addItemsToCart(kit.items);
+    if (!res.added) { toast('Комплект «' + kit.name + '» уже в корзине'); return; }
+    toast('Комплект «' + kit.name + '» добавлен в корзину' + (res.limited ? ' (часть позиций — в пределах наличия)' : '') + '. Скидка ' + kit.discount + '% применится автоматически.');
+  }
+
+  function initKitsPage() {
+    var host = document.getElementById('kitsList');
+    if (!host) return;
+    var hash = window.location.hash.replace('#', '').replace(/^kit-/, '');
+    host.innerHTML = (DF.kits || []).map(function (k) { return kitCardHTML(k, { highlight: k.id === hash }); }).join('');
+    initReveal(host);
+  }
+
+  /* ========================================================================
+     Калькулятор подсветки
+     ======================================================================== */
+
+  var CALC = {
+    contourPerM2: 0.045,
+    l600Len: 0.6,
+    accentDiv: 10,
+    accentDivCombined: 18,
+    floodW60Div: 15,
+    floodW120Div: 30,
+    reserve: 1.25,
+    perGroup: 20,
+    perController: 4,
+    cableContour: 1.3,
+    cablePoint: 6,
+    coil: 10,
+    minArea: 30,
+    maxArea: 50000
+  };
+  var VOLTAGE_24 = ['focus-m12', 'beam-g48', 'liniya-l600', 'kontur-mini', 'liniya-l1200-rgbw'];
+  var calcUI = { last: null };
+  var calcState = { area: 600, facade: 'residential', type: 'contour' };
+
+  function calcFindFacade(id) {
+    return (DF.calc.facadeTypes.filter(function (f) { return f.id === id; })[0]) || DF.calc.facadeTypes[0];
+  }
+  function calcFindType(id) {
+    return (DF.calc.lightTypes.filter(function (t) { return t.id === id; })[0]) || DF.calc.lightTypes[0];
+  }
+
+  /* Укрупнённый расчёт: площадь фасада, тип здания и приём освещения → состав комплекта и бюджет. */
+  function calcLighting(area, facadeId, typeId) {
+    area = Math.max(CALC.minArea, Math.min(CALC.maxArea, Math.round(Number(area) || 0)));
+    var facade = calcFindFacade(facadeId);
+    var type = calcFindType(typeId);
+    var coef = facade.coef || 1;
+    var isCombined = type.id === 'combined';
+    var fixtures = [];
+    var contourM = 0;
+    var pointCount = 0;
+
+    if (type.id === 'contour' || isCombined) {
+      var needM = area * CALC.contourPerM2 * coef * (isCombined ? 0.6 : 1);
+      var lCount = Math.max(1, Math.ceil(needM / CALC.l600Len));
+      contourM = lCount * CALC.l600Len;
+      fixtures.push({ id: 'liniya-l600', qty: lCount, note: '≈ ' + Math.round(contourM) + ' пог. м контура' });
+    }
+    if (type.id === 'accent' || isCombined) {
+      var aCount = Math.max(1, Math.ceil(area * coef / (isCombined ? CALC.accentDivCombined : CALC.accentDiv)));
+      fixtures.push({ id: 'focus-m12', qty: aCount, note: 'акцентные группы' });
+      pointCount += aCount;
+    }
+    if (type.id === 'flood') {
+      var heavy = facade.id === 'business' || facade.id === 'heritage';
+      var fId = heavy ? 'focus-w120' : 'volna-w60';
+      var fCount = Math.max(1, Math.ceil(area * coef / (heavy ? CALC.floodW120Div : CALC.floodW60Div)));
+      fixtures.push({ id: fId, qty: fCount, note: 'равномерная заливка' });
+      pointCount += fCount;
+    }
+
+    var power = 0, load24 = 0, load48 = 0, fixtureCount = 0;
+    fixtures.forEach(function (f) {
+      var p = getProduct(f.id);
+      if (!p) return;
+      var w = (p.attrs && p.attrs.power) || 0;
+      fixtureCount += f.qty;
+      power += w * f.qty;
+      if (VOLTAGE_24.indexOf(f.id) !== -1) load24 += w * f.qty; else load48 += w * f.qty;
+    });
+
+    var items = fixtures.map(function (f) { return { id: f.id, qty: f.qty, note: f.note }; });
+    var psuCount = 0;
+    if (load24 > 0) {
+      var n240 = Math.max(1, Math.ceil(load24 * CALC.reserve / 240));
+      psuCount += n240;
+      items.push({ id: 'bp-p240', qty: n240, note: '24 В · запас 25%' });
+    }
+    if (load48 > 0) {
+      var n480 = Math.max(1, Math.ceil(load48 * CALC.reserve / 480));
+      psuCount += n480;
+      items.push({ id: 'bp-p480', qty: n480, note: '48 В · запас 25%' });
+    }
+    var groups = Math.max(1, Math.ceil(fixtureCount / CALC.perGroup));
+    var controllers = Math.max(1, Math.ceil(groups / CALC.perController));
+    items.push({ id: 'dmx-c4', qty: controllers, note: groups + ' ' + plural(groups, ['группа', 'группы', 'групп']) + ' управления' });
+
+    var cableM = contourM * CALC.cableContour + pointCount * CALC.cablePoint;
+    var coils = Math.max(1, Math.ceil(cableM / CALC.coil));
+    items.push({ id: 'kabel-k10', qty: coils, note: '≈ ' + Math.round(cableM) + ' м трассы' });
+
+    var total = 0, retail = 0;
+    var rows = items.map(function (it) {
+      var p = getProduct(it.id);
+      var unit = unitPrice(p);
+      total += unit * it.qty;
+      retail += p.price * it.qty;
+      return { id: it.id, name: p.name, spec: (p.shortSpecs || []).join(' · '), note: it.note, qty: it.qty, unit: unit, sum: unit * it.qty };
+    }).filter(Boolean);
+
+    return {
+      area: area, facade: facade, type: type, coef: coef,
+      items: rows,
+      fixtureCount: fixtureCount, power: power, psuCount: psuCount, controllerCount: controllers,
+      groups: groups, coils: coils, cableM: cableM, contourM: contourM,
+      total: total, retail: retail
+    };
+  }
+
+  function calcResultHTML(res) {
+    var rows = res.items.map(function (it, i) {
+      return '<tr><td class="mono">' + pad2(i + 1) + '</td>' +
+        '<td><a href="product.html?id=' + it.id + '">' + esc(it.name) + '</a><small>' + esc(it.spec) + ' · ' + esc(it.note) + '</small></td>' +
+        '<td class="mono">' + it.qty + ' шт.</td><td class="mono">' + money(it.unit) + '</td><td class="mono">' + money(it.sum) + '</td></tr>';
+    }).join('');
+    var tiles = [
+      { label: 'Светильников', value: res.fixtureCount, unit: 'шт.' },
+      { label: 'Мощность', value: res.power, unit: 'Вт' },
+      { label: 'Блоков питания', value: res.psuCount, unit: 'шт.' },
+      { label: 'Контроллеров DMX', value: res.controllerCount, unit: 'шт.' },
+      { label: 'Кабеля К10', value: res.coils, unit: plural(res.coils, ['бухта', 'бухты', 'бухт']) },
+      { label: 'Ориентировочный бюджет', value: money(res.total), unit: '', main: true }
+    ].map(function (t) {
+      return '<div class="calc-tile' + (t.main ? ' calc-tile--main' : '') + '"><span>' + esc(t.label) + '</span><b>' + esc(String(t.value)) + (t.unit ? ' <small>' + esc(t.unit) + '</small>' : '') + '</b></div>';
+    }).join('');
+    var partner = partnerInfo();
+    return '<div class="calc-result__head">' +
+        '<span class="eyebrow eyebrow--accent">Предварительный расчёт</span>' +
+        '<h2 class="h3">' + esc(res.type.label) + ' подсветка · ' + esc(res.facade.label.toLowerCase()) + '</h2>' +
+        '<p>Площадь фасада <b>' + res.area + ' м²</b> · коэффициент сложности <b>' + String(res.coef).replace('.', ',') + '</b>' + (partner ? ' · применён партнёрский прайс −' + partner.discount + '%' : '') + '</p>' +
+      '</div>' +
+      '<div class="calc-tiles">' + tiles + '</div>' +
+      '<div class="table-scroll"><table class="calc-table">' +
+        '<thead><tr><th>№</th><th>Позиция</th><th>Кол-во</th><th>Цена</th><th>Сумма</th></tr></thead>' +
+        '<tbody>' + rows + '</tbody>' +
+        '<tfoot><tr><td colspan="4">Итого по комплекту' + (partner ? ' (розница ' + money(res.retail) + ')' : '') + '</td><td class="mono">' + money(res.total) + '</td></tr></tfoot>' +
+      '</table></div>' +
+      '<div class="calc-actions">' +
+        '<button class="btn btn--primary" type="button" data-calc-add>' + icon('cartPlus', 'btn__icon') + 'Добавить комплект в корзину</button>' +
+        '<button class="btn btn--outline" type="button" data-calc-send>' + icon('chat', 'btn__icon') + 'Отправить расчёт инженеру</button>' +
+      '</div>' +
+      '<p class="calc-note">Расчёт укрупнённый, точность ±15%: он не учитывает архитектурные детали, высоту установки и конкретные условия объекта. В стоимость не входят монтаж, проектирование и доставка. Точную спецификацию инженер подготовит после осмотра фасада или по вашим чертежам.</p>';
+  }
+
+  function calcSummaryText(res) {
+    return [
+      'Расчёт подсветки: площадь фасада ' + res.area + ' м², тип здания — ' + res.facade.label.toLowerCase() + ', приём — ' + res.type.label.toLowerCase() + '.',
+      'Светильников: ' + res.fixtureCount + ' шт., суммарная мощность ' + res.power + ' Вт, блоков питания: ' + res.psuCount + ' шт., контроллеров: ' + res.controllerCount + ' шт., кабеля К10: ' + res.coils + ' бухт.',
+      'Состав: ' + res.items.map(function (it) { return it.name + ' × ' + it.qty; }).join(', ') + '.',
+      'Ориентировочный бюджет: ' + money(res.total) + '. Прошу уточнить расчёт для моего объекта.'
+    ].join('\n');
+  }
+
+  function addCalcToCart() {
+    var res = calcUI.last;
+    if (!res) return;
+    var out = addItemsToCart(res.items.map(function (it) { return { id: it.id, qty: it.qty }; }));
+    if (!out.added) { toast('Позиции расчёта уже в корзине'); return; }
+    toast('Расчёт добавлен в корзину: ' + res.items.length + ' ' + plural(res.items.length, ['позиция', 'позиции', 'позиций']));
+  }
+
+  function sendCalcToForm() {
+    var res = calcUI.last;
+    if (!res) return;
+    var msg = document.getElementById('calcLeadMessage');
+    if (msg) msg.value = calcSummaryText(res);
+    var form = document.getElementById('calcLeadForm');
+    if (form) {
+      form.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      var first = form.querySelector('[name="name"]');
+      if (first) window.setTimeout(function () { first.focus(); }, 350);
+      setFormStatus(form, 'Расчёт перенесён в поле сообщения — заполните контакты и отправьте заявку.', 'success');
+    }
+  }
+
+  function initCalculatorPage() {
+    var root = document.getElementById('calcRoot');
+    if (!root) return;
+    var areaInput = document.getElementById('calcArea');
+    var areaRange = document.getElementById('calcAreaRange');
+    var facadeSel = document.getElementById('calcFacade');
+    var typesHost = document.getElementById('calcTypes');
+    var resultHost = document.getElementById('calcResult');
+    if (!areaInput || !typesHost || !resultHost) return;
+
+    calcState.facade = calcFindFacade(qsParam('facade')).id;
+    calcState.type = calcFindType(qsParam('type')).id;
+    var areaParam = parseInt(qsParam('area'), 10);
+    calcState.area = areaParam ? Math.max(CALC.minArea, Math.min(CALC.maxArea, areaParam)) : 600;
+
+    if (facadeSel) {
+      facadeSel.innerHTML = DF.calc.facadeTypes.map(function (f) {
+        return '<option value="' + f.id + '">' + esc(f.label) + ' — ' + esc(f.hint) + '</option>';
+      }).join('');
+      facadeSel.value = calcState.facade;
+    }
+    typesHost.innerHTML = DF.calc.lightTypes.map(function (t) {
+      return '<label class="radio-card"><input type="radio" name="calcType" value="' + t.id + '"' + (t.id === calcState.type ? ' checked' : '') + '><b>' + esc(t.label) + '</b><small>' + esc(t.hint) + '</small></label>';
+    }).join('');
+
+    var syncInputs = function () {
+      areaInput.value = calcState.area;
+      if (areaRange) areaRange.value = Math.min(20000, calcState.area);
+    };
+    var recalc = function () {
+      calcUI.last = calcLighting(calcState.area, calcState.facade, calcState.type);
+      resultHost.innerHTML = calcResultHTML(calcUI.last);
+    };
+    var setArea = function (value) {
+      var n = parseInt(value, 10);
+      if (isNaN(n)) return;
+      calcState.area = Math.max(CALC.minArea, Math.min(CALC.maxArea, n));
+      recalc();
+    };
+
+    syncInputs();
+    recalc();
+
+    areaInput.addEventListener('input', function () {
+      var n = parseInt(areaInput.value, 10);
+      if (isNaN(n)) return;
+      calcState.area = Math.max(CALC.minArea, Math.min(CALC.maxArea, n));
+      if (areaRange) areaRange.value = Math.min(20000, calcState.area);
+      recalc();
+    });
+    areaInput.addEventListener('change', function () { setArea(areaInput.value); syncInputs(); });
+    if (areaRange) {
+      areaRange.addEventListener('input', function () {
+        calcState.area = parseInt(areaRange.value, 10) || CALC.minArea;
+        areaInput.value = calcState.area;
+        recalc();
+      });
+    }
+    if (facadeSel) {
+      facadeSel.addEventListener('change', function () {
+        calcState.facade = calcFindFacade(facadeSel.value).id;
+        recalc();
+      });
+    }
+    typesHost.addEventListener('change', function (e) {
+      if (e.target && e.target.name === 'calcType') {
+        calcState.type = calcFindType(e.target.value).id;
+        recalc();
+      }
+    });
+    bindLeadForm(document.getElementById('calcLeadForm'), 'Калькулятор подсветки');
+  }
+
+  /* ========================================================================
+     Интерактивная схема типов подсветки
+     ======================================================================== */
+
+  var lightTypeState = { active: 'flood' };
+
+  function lightTypeById(id) {
+    return (DF.lightTypes || []).filter(function (t) { return t.id === id; })[0] || null;
+  }
+
+  function facadeSvg() {
+    return '<svg class="lt-svg" data-active="' + lightTypeState.active + '" viewBox="0 0 640 420" role="img" aria-label="Схема фасада здания: заливка, контур и акцент">' +
+      '<defs>' +
+        '<linearGradient id="ltFloodGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb03a" stop-opacity=".85"/><stop offset=".5" stop-color="#ffb03a" stop-opacity=".32"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></linearGradient>' +
+        '<linearGradient id="ltBeamGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffd18a" stop-opacity=".95"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></linearGradient>' +
+        '<radialGradient id="ltGlowGrad"><stop offset="0" stop-color="#fff3d6" stop-opacity="1"/><stop offset=".35" stop-color="#ffb03a" stop-opacity=".7"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></radialGradient>' +
+      '</defs>' +
+      '<line x1="30" y1="366" x2="610" y2="366" stroke="currentColor" stroke-opacity=".35" stroke-width="1"/>' +
+      '<g fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.3" stroke-linejoin="round">' +
+        '<path d="M196 366V92h248v274"/><path d="M176 92h288"/>' +
+        '<path d="M210 112h44v52h-44zM298 112h44v52h-44zM386 112h44v52h-44z"/>' +
+        '<path d="M210 190h44v52h-44zM298 190h44v52h-44zM386 190h44v52h-44z"/>' +
+        '<path d="M210 268h44v52h-44zM386 268h44v52h-44z"/><path d="M298 286h44v80h-44z"/>' +
+        '<path d="M96 366v-58h448v58"/><path d="M96 308h448"/>' +
+        '<path d="M132 308v58M180 308v58M460 308v58M508 308v58"/>' +
+        '<path d="M50 366v-32h46v32M544 366v-32h46v32"/>' +
+      '</g>' +
+      '<g data-layer="flood">' +
+        '<rect x="196" y="92" width="248" height="274" fill="url(#ltFloodGrad)"/>' +
+        '<rect x="96" y="308" width="448" height="58" fill="url(#ltFloodGrad)"/>' +
+        '<g fill="url(#ltGlowGrad)" opacity=".85"><ellipse cx="120" cy="356" rx="44" ry="12"/><ellipse cx="220" cy="356" rx="44" ry="12"/><ellipse cx="320" cy="356" rx="44" ry="12"/><ellipse cx="420" cy="356" rx="44" ry="12"/><ellipse cx="520" cy="356" rx="44" ry="12"/></g>' +
+        '<g fill="#ffe2b0"><circle cx="120" cy="362" r="3.5"/><circle cx="220" cy="362" r="3.5"/><circle cx="320" cy="362" r="3.5"/><circle cx="420" cy="362" r="3.5"/><circle cx="520" cy="362" r="3.5"/></g>' +
+      '</g>' +
+      '<g data-layer="contour" fill="none" stroke="#ffb03a" stroke-opacity=".3" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M176 92h288M196 92v274M444 92v274M96 308h448M96 308v58M544 308v58M50 334h46M544 334h46M298 366v-80M342 366v-80"/>' +
+      '</g>' +
+      '<g data-layer="contour" fill="none" stroke="#ffb03a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M176 92h288M196 92v274M444 92v274M96 308h448M96 308v58M544 308v58M50 334h46M544 334h46M298 366v-80M342 366v-80"/>' +
+      '</g>' +
+      '<g data-layer="accent">' +
+        '<g fill="url(#ltBeamGrad)"><path d="M132 362 L120 308 L138 308 Z"/><path d="M180 362 L168 308 L186 308 Z"/><path d="M460 362 L448 308 L466 308 Z"/><path d="M508 362 L496 308 L514 308 Z"/></g>' +
+        '<g fill="url(#ltBeamGrad)" opacity=".85"><path d="M238 362 L226 92 L260 92 Z"/><path d="M384 362 L372 92 L406 92 Z"/></g>' +
+        '<g fill="url(#ltGlowGrad)"><circle cx="129" cy="306" r="17"/><circle cx="177" cy="306" r="17"/><circle cx="457" cy="306" r="17"/><circle cx="505" cy="306" r="17"/><circle cx="243" cy="94" r="22"/><circle cx="389" cy="94" r="22"/></g>' +
+      '</g>' +
+    '</svg>';
+  }
+
+  function lightTypesHTML() {
+    var types = DF.lightTypes || [];
+    var active = lightTypeById(lightTypeState.active) || types[0];
+    var tabs = types.map(function (t) {
+      var on = active && t.id === active.id;
+      return '<button class="lt-tab' + (on ? ' is-active' : '') + '" type="button" role="tab" aria-selected="' + (on ? 'true' : 'false') + '" data-light-type="' + t.id + '"><span class="lt-tab__dot" aria-hidden="true"></span>' + esc(t.label) + '</button>';
+    }).join('');
+    var panels = types.map(function (t) {
+      var products = (t.products || []).map(getProduct).filter(Boolean).map(function (p) {
+        return '<a class="lt-product" href="product.html?id=' + p.id + '"><img src="' + p.image + '" alt="" width="56" height="42"><span><b>' + esc(p.name) + '</b><small>' + esc((p.shortSpecs || []).join(' · ')) + '</small></span><em class="mono">' + money(unitPrice(p)) + '</em></a>';
+      }).join('');
+      return '<div class="lt-panel' + (active && t.id === active.id ? ' is-active' : '') + '" data-lt-panel="' + t.id + '" role="tabpanel">' +
+        '<span class="lt-panel__tag">' + esc(t.tagline) + '</span>' +
+        '<h3 class="lt-panel__title">' + esc(t.label) + '</h3>' +
+        '<p class="lt-panel__text">' + esc(t.text) + '</p>' +
+        '<div class="lt-panel__cols">' +
+          '<div><span class="lt-panel__label">Где уместно</span><ul class="lt-list">' + t.where.map(function (w) { return '<li>' + icon('check') + '<span>' + esc(w) + '</span></li>'; }).join('') + '</ul></div>' +
+          '<div><span class="lt-panel__label">Норма расчёта</span><b class="lt-panel__norm">' + esc(t.norm) + '</b>' +
+            '<span class="lt-panel__label lt-panel__label--gap">Оборудование</span><div class="lt-products">' + products + '</div></div>' +
+        '</div>' +
+        '<div class="lt-panel__actions">' +
+          '<a class="btn btn--primary btn--sm" href="calculator.html?type=' + t.id + '">Рассчитать на свой фасад ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+          '<a class="btn btn--outline btn--sm" href="catalog.html">Оборудование в каталоге</a>' +
+        '</div>' +
+      '</div>';
+    }).join('');
+    return '<div class="lt-tabs" role="tablist" aria-label="Типы подсветки">' + tabs + '</div>' +
+      '<div class="lt-stage">' +
+        '<div class="lt-stage__scheme">' + facadeSvg() + '<span class="lt-stage__caption mono">Схема фасада · активный тип: <b id="ltActiveLabel">' + esc(active ? active.label : '') + '</b></span></div>' +
+        '<div class="lt-stage__panel">' + panels + '</div>' +
+      '</div>';
+  }
+
+  function setLightType(id) {
+    var t = lightTypeById(id);
+    if (!t) return;
+    lightTypeState.active = t.id;
+    var host = document.getElementById('lightTypes');
+    if (!host) return;
+    $$('[data-light-type]', host).forEach(function (b) {
+      var on = b.getAttribute('data-light-type') === t.id;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    $$('[data-lt-panel]', host).forEach(function (p) { p.classList.toggle('is-active', p.getAttribute('data-lt-panel') === t.id); });
+    var svg = host.querySelector('.lt-svg');
+    if (svg) svg.setAttribute('data-active', t.id);
+    var lbl = document.getElementById('ltActiveLabel');
+    if (lbl) lbl.textContent = t.label;
+  }
+
+  function initLightTypes() {
+    var host = document.getElementById('lightTypes');
+    if (!host) return;
+    host.innerHTML = lightTypesHTML();
+  }
+
+  /* ========================================================================
+     Сравнение товаров: страница
+     ======================================================================== */
+
+  function compareIdsFromUrl() {
+    var raw = qsParam('ids');
+    if (!raw) return null;
+    return String(raw).split(',').map(function (s) { return s.trim(); }).filter(function (id, i, arr) {
+      return !!getProduct(id) && arr.indexOf(id) === i;
+    }).slice(0, COMPARE_MAX);
+  }
+
+  function renderComparePage() {
+    var root = document.getElementById('compareRoot');
+    if (!root) return;
+    var products = state.compare.map(getProduct).filter(Boolean);
+    if (!products.length) {
+      root.innerHTML = '<div class="empty-state"><div class="empty-state__icon">' + icon('compare') + '</div>' +
+        '<h3>Список сравнения пуст</h3>' +
+        '<p>Добавьте от двух до четырёх товаров кнопкой «Сравнить» в каталоге или на странице товара — покажем характеристики рядом и подсветим отличия.</p>' +
+        '<div class="empty-state__actions"><a class="btn btn--primary" href="catalog.html">Перейти в каталог ' + icon('arrowUpRight', 'btn__icon') + '</a></div></div>';
+      return;
+    }
+    var partner = partnerInfo();
+    var labels = [];
+    products.forEach(function (p) {
+      (p.specs || []).forEach(function (row) { if (labels.indexOf(row[0]) === -1) labels.push(row[0]); });
+    });
+    var rowHTML = function (label, rawValues, htmlValues) {
+      var diff = rawValues.some(function (v) { return v !== rawValues[0]; });
+      return '<tr class="' + (diff ? 'is-diff' : '') + '"><th scope="row">' + esc(label) + '</th>' + htmlValues.map(function (h) { return '<td>' + (h === '' || h == null ? '—' : h) + '</td>'; }).join('') + '</tr>';
+    };
+    var heads = products.map(function (p) {
+      var price = unitPrice(p);
+      return '<th class="compare-head" scope="col">' +
+        '<img class="compare-head__img" src="' + p.image + '" alt="' + esc(p.name) + '" width="280" height="180">' +
+        '<a class="compare-head__name" href="product.html?id=' + p.id + '">' + esc(p.name) + '</a>' +
+        '<span class="compare-head__cat">' + esc(p.category) + '</span>' +
+        '<div class="compare-head__price"><b>' + money(price) + '</b>' + (price !== p.price ? '<small>розница ' + money(p.price) + '</small>' : '') + '</div>' +
+        '<div class="compare-head__actions">' +
+          '<button class="btn btn--primary btn--sm btn--block" type="button" data-add-cart="' + p.id + '">' + icon('cartPlus', 'btn__icon') + '<span>В корзину</span></button>' +
+          '<button class="link-btn" type="button" data-compare-remove="' + p.id + '">Убрать из сравнения</button>' +
+        '</div>' +
+      '</th>';
+    }).join('');
+    var priceRow = rowHTML('Цена', products.map(function (p) { return unitPrice(p) + '|' + p.price; }), products.map(function (p) {
+      var price = unitPrice(p);
+      return '<b class="compare-price">' + money(price) + '</b>' + (price !== p.price ? ' <small class="compare-old">' + money(p.price) + '</small>' : '') + (partner ? '' : '<span class="compare-unit">за шт. с НДС</span>');
+    }));
+    var stockRow = rowHTML('Наличие', products.map(function (p) { return p.stock > 0 ? 'in:' + p.stock : 'order'; }), products.map(function (p) {
+      return p.stock > 0 ? '<span class="compare-in">В наличии: ' + p.stock + ' шт.</span>' : '<span class="compare-order">Под заказ</span>';
+    }));
+    var catRow = rowHTML('Категория', products.map(function (p) { return p.category; }), products.map(function (p) { return esc(p.category); }));
+    var shortRow = rowHTML('Кратко', products.map(function (p) { return (p.shortSpecs || []).join(' · '); }), products.map(function (p) { return esc((p.shortSpecs || []).join(' · ')); }));
+    var specRows = labels.map(function (label) {
+      var values = products.map(function (p) {
+        var row = (p.specs || []).filter(function (r) { return r[0] === label; })[0];
+        return row ? String(row[1]) : '—';
+      });
+      return rowHTML(label, values, values.map(esc));
+    }).join('');
+    root.innerHTML = '<div class="compare-toolbar">' +
+        '<span class="compare-toolbar__count">В сравнении: <b>' + products.length + '</b> из ' + COMPARE_MAX + '</span>' +
+        '<div class="compare-toolbar__actions">' +
+          '<button class="chip chip--toggle" type="button" data-compare-diff aria-pressed="false">' + icon('layers') + 'Только отличия</button>' +
+          '<button class="btn btn--ghost btn--sm" type="button" data-compare-clear>Очистить список</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="compare-scroll"><table class="compare-table" id="compareTable">' +
+        '<thead><tr><th class="compare-table__corner" scope="col">Характеристика</th>' + heads + '</tr></thead>' +
+        '<tbody>' + priceRow + stockRow + catRow + shortRow + specRows + '</tbody>' +
+      '</table></div>' +
+      '<p class="compare-note">Строки, где товары отличаются, отмечены янтарной меткой. Кнопка «Только отличия» скрывает совпадающие характеристики. Цены указаны с НДС' + (partner ? '; для вас действует партнёрский прайс −' + partner.discount + '%' : '') + '.</p>';
+  }
+
+  function initComparePage() {
+    var root = document.getElementById('compareRoot');
+    if (!root) return;
+    var ids = compareIdsFromUrl();
+    if (ids) {
+      state.compare = ids;
+      saveCompare();
+    }
+    syncCompareUI();
+    renderComparePage();
+  }
+
+  /* ========================================================================
+     Страница кейса
+     ======================================================================== */
+
+  function buyProjectEquipment(id) {
+    var project = getProject(id);
+    if (!project) return;
+    var list = (project.equipment || []).map(function (pid) { return { id: pid, qty: 1 }; });
+    var res = addItemsToCart(list);
+    if (res.added) toast('Оборудование проекта добавлено в корзину: ' + res.added + ' ' + plural(res.added, ['позиция', 'позиции', 'позиций']) + '. Количество можно изменить в корзине.');
+    else toast('Оборудование проекта уже в корзине');
+  }
+
+  function initCasePage() {
+    var root = document.getElementById('caseRoot');
+    if (!root) return;
+    var project = getProject(qsParam('id'));
+    if (!project) {
+      root.innerHTML = '<div class="container"><div class="empty-state" style="padding:90px 0"><div class="empty-state__icon">' + icon('building') + '</div><h3>Кейс не найден</h3><p>Возможно, ссылка устарела. Посмотрите все реализованные проекты в портфолио.</p><div class="empty-state__actions"><a class="btn btn--primary" href="projects.html">Все проекты ' + icon('arrowUpRight', 'btn__icon') + '</a><a class="btn btn--outline" href="catalog.html">Каталог</a></div></div></div>';
+      return;
+    }
+    document.title = project.title + ' — кейс Delight Focus';
+    var metaDesc = document.querySelector('meta[name="description"]');
+    if (metaDesc) metaDesc.setAttribute('content', project.title + ', ' + project.city + ': задача, решение, оборудование и результат архитектурной подсветки фасада. Фото до и после.');
+    var equipment = (project.equipment || []).map(getProduct).filter(Boolean);
+    var kit = project.kit ? getKit(project.kit) : null;
+    var calcType = project.kit === 'accent' ? 'accent' : (project.kit === 'highrise' ? 'flood' : 'contour');
+    var others = DF.projects.filter(function (p) { return p.id !== project.id; }).slice(0, 3);
+    var facts = [['Тип подсветки', project.type], ['Цветовая температура', project.temp]].concat(project.facts || []).concat([['Город', project.city], ['Год', String(project.year)]]);
+    var factsHTML = facts.map(function (f) { return '<div class="case-fact"><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>'; }).join('');
+    var solutionHTML = (project.solution || []).map(function (s) { return '<li>' + icon('check') + '<span>' + esc(s) + '</span></li>'; }).join('');
+
+    root.innerHTML =
+      '<section class="case-hero">' +
+        '<div class="case-hero__media"><img src="' + project.image + '" alt="' + esc(project.title) + ' — архитектурная подсветка фасада" width="1400" height="800"></div>' +
+        '<div class="case-hero__overlay" aria-hidden="true"></div>' +
+        '<div class="container case-hero__inner">' +
+          '<nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="index.html">Главная</a><span aria-hidden="true">/</span><a href="projects.html">Проекты</a><span aria-hidden="true">/</span><span aria-current="page">' + esc(project.title) + '</span></nav>' +
+          '<span class="eyebrow eyebrow--accent">' + esc(project.category) + ' · ' + esc(project.city) + ' · ' + project.year + '</span>' +
+          '<h1 class="h1 case-hero__title">' + esc(project.title) + '</h1>' +
+          '<p class="lead case-hero__lead">' + esc(project.tagline) + '</p>' +
+        '</div>' +
+      '</section>' +
+      '<div class="container"><div class="case-facts">' + factsHTML + '</div></div>' +
+
+      '<section class="section section--tight">' +
+        '<div class="container">' +
+          '<div class="section-head"><div class="section-head__main"><span class="section-head__index">До и после</span><h2 class="h2 section-head__title">Фасад <em>вечером</em> и ночью</h2><p class="section-head__desc">Потяните ползунок, чтобы сравнить, как здание выглядит без подсветки и с включённым сценарием.</p></div></div>' +
+          '<div class="ba" style="--ba:50">' +
+            '<div class="ba__frame">' +
+              '<img class="ba__img" src="' + (project.before || project.image) + '" alt="' + esc(project.title) + ' до подсветки" width="1400" height="800">' +
+              '<div class="ba__after"><img class="ba__img" src="' + project.image + '" alt="' + esc(project.title) + ' с архитектурной подсветкой" width="1400" height="800"></div>' +
+              '<span class="ba__label ba__label--before">До</span>' +
+              '<span class="ba__label ba__label--after">После</span>' +
+              '<div class="ba__handle" aria-hidden="true"><span></span></div>' +
+              '<input class="ba__range" type="range" min="0" max="100" value="50" step="0.5" aria-label="Сравнение: до и после подсветки">' +
+            '</div>' +
+            '<p class="ba__hint mono">← потяните ползунок →</p>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="section section--tight">' +
+        '<div class="container case-story">' +
+          '<article class="case-block"><span class="eyebrow">Задача</span><h2 class="h3">Что нужно было сделать</h2><p>' + esc(project.challenge) + '</p><p>' + esc(project.description) + '</p></article>' +
+          '<article class="case-block"><span class="eyebrow">Решение</span><h2 class="h3">Как мы это решили</h2><ul class="auth-list case-list">' + solutionHTML + '</ul></article>' +
+          '<article class="case-block"><span class="eyebrow">Результат</span><h2 class="h3">Что получил объект</h2><p>' + esc(project.result) + '</p></article>' +
+        '</div>' +
+      '</section>' +
+
+      '<section class="section section--tight section--band">' +
+        '<div class="container">' +
+          '<div class="section-head">' +
+            '<div class="section-head__main"><span class="section-head__index">Оборудование проекта</span><h2 class="h2 section-head__title">Купить оборудование <em>из этого проекта</em></h2><p class="section-head__desc">Те же светильники, блоки питания и управление, что работают на объекте. Добавьте весь комплект в корзину или соберите свой под другой фасад.</p></div>' +
+            '<div class="section-head__aside"><button class="btn btn--primary" type="button" data-buy-project="' + project.id + '">' + icon('cartPlus', 'btn__icon') + '<span>Купить оборудование из проекта</span></button></div>' +
+          '</div>' +
+          '<div class="product-grid">' + equipment.map(productCardHTML).join('') + '</div>' +
+          '<div class="case-links">' +
+            '<a class="arrow-link" href="calculator.html?type=' + calcType + '&facade=' + (project.category === 'Бизнес-центры' ? 'business' : (project.category === 'Гостиницы' ? 'hotel' : (project.category === 'Общественные здания' || project.category === 'Городская среда' ? 'public' : 'residential'))) + '">Рассчитать похожий комплект ' + icon('arrowUpRight') + '</a>' +
+            '<a class="arrow-link" href="contacts.html?project=' + encodeURIComponent(project.title) + '">Обсудить похожий проект ' + icon('arrowUpRight') + '</a>' +
+            '<a class="arrow-link" href="kits.html">Готовые комплекты ' + icon('arrowUpRight') + '</a>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
+
+      (kit ? '<section class="section section--tight"><div class="container"><div class="section-head"><div class="section-head__main"><span class="section-head__index">Комплект под фасад</span><h2 class="h2 section-head__title">Готовый комплект <em>для похожего объекта</em></h2></div><div class="section-head__aside"><a class="arrow-link" href="kits.html#kit-' + kit.id + '">Все комплекты ' + icon('arrowUpRight') + '</a></div></div>' + kitCardHTML(kit, { compact: false }) + '</div></section>' : '') +
+
+      '<section class="section section--tight">' +
+        '<div class="container">' +
+          '<div class="section-head"><div class="section-head__main"><span class="section-head__index">Ещё проекты</span><h2 class="h2 section-head__title">Другие <em>объекты</em></h2></div><div class="section-head__aside"><a class="arrow-link" href="projects.html">Все проекты ' + icon('arrowUpRight') + '</a></div></div>' +
+          '<div class="project-grid">' + others.map(function (p, i) { return projectCardHTML(p, { index: pad2(i + 1) }); }).join('') + '</div>' +
+        '</div>' +
+      '</section>';
+
+    var ba = root.querySelector('.ba');
+    var range = root.querySelector('.ba__range');
+    if (ba && range) {
+      range.addEventListener('input', function () { ba.style.setProperty('--ba', range.value); });
+    }
+    initReveal(root);
+  }
+
+  /* ========================================================================
+     Коммерческое предложение и документы (печатные формы)
+     ======================================================================== */
+
+  function docCompanyHTML() {
+    return '<div class="doc-company">' + logoSvg('doc-logo') + '<div><b>Delight Focus</b><span>Архитектурное освещение полного цикла</span></div></div>';
+  }
+
+  function docContactsLine() {
+    var b = DF.brand;
+    return esc(b.phone) + ' · ' + esc(b.email) + ' · ' + esc(b.address) + ' · ' + esc(b.telegramLabel);
+  }
+
+  function offerFromOrder(order) {
+    return {
+      number: order.id,
+      isDraft: false,
+      items: order.items.map(function (it) {
+        var p = getProduct(it.id);
+        return { name: it.name, spec: p ? (p.shortSpecs || []).join(' · ') : '', qty: it.qty, price: it.price, retail: it.retail || it.price };
+      }),
+      subtotal: order.subtotal,
+      discount: order.discount || 0,
+      discountLabel: order.discountLabel || (order.promo ? 'Промокод ' + order.promo : ''),
+      deliveryCost: order.deliveryCost || 0,
+      total: order.total,
+      customer: order.customer || {},
+      createdAt: order.createdAt
+    };
+  }
+
+  function offerFromCart() {
+    var details = cartDetails();
+    if (!details.items.length) return null;
+    var totals = computeTotals('delivery', details);
+    var u = state.user;
+    var d = new Date();
+    return {
+      number: 'ЧЕРНОВИК-' + pad2(d.getDate()) + pad2(d.getMonth() + 1) + '-' + String(d.getFullYear()).slice(2),
+      isDraft: true,
+      items: details.items.map(function (it) {
+        return { name: it.product.name, spec: (it.product.shortSpecs || []).join(' · '), qty: it.qty, price: it.unit, retail: it.product.price };
+      }),
+      subtotal: details.subtotal,
+      discount: details.discount,
+      discountLabel: details.discountLabel,
+      deliveryCost: totals.deliveryCost,
+      total: totals.total,
+      customer: { name: u ? u.name : '', phone: u ? (u.phone || '') : '', email: u ? u.email : '', company: '', inn: '' },
+      createdAt: d.toISOString()
+    };
+  }
+
+  function offerHTML(o) {
+    var rows = o.items.map(function (it, i) {
+      return '<tr><td class="num">' + (i + 1) + '</td><td><b>' + esc(it.name) + '</b>' + (it.spec ? '<small>' + esc(it.spec) + '</small>' : '') + '</td><td class="num">' + it.qty + '</td><td class="num">' + money(it.price) + '</td><td class="num">' + money(it.price * it.qty) + '</td></tr>';
+    }).join('');
+    var toWhom = [];
+    if (o.customer.company) toWhom.push(esc(o.customer.company) + (o.customer.inn ? ' (ИНН ' + esc(o.customer.inn) + ')' : ''));
+    if (o.customer.name) toWhom.push(esc(o.customer.name));
+    var positions = o.items.reduce(function (s, it) { return s + it.qty; }, 0);
+    var totals = '';
+    totals += '<div class="doc-total-row"><span>Товары (' + positions + ' шт.)</span><b>' + money(o.subtotal) + '</b></div>';
+    if (o.discount > 0) totals += '<div class="doc-total-row doc-total-row--discount"><span>' + esc(o.discountLabel || 'Скидка') + '</span><b>−' + money(o.discount) + '</b></div>';
+    totals += '<div class="doc-total-row"><span>Доставка по России</span><b>' + (o.deliveryCost === 0 ? 'Бесплатно' : money(o.deliveryCost)) + '</b></div>';
+    totals += '<div class="doc-total-row doc-total-row--grand"><span>Итого к оплате, с НДС</span><b>' + money(o.total) + '</b></div>';
+    var validUntil = new Date(new Date(o.createdAt).getTime() + 14 * 86400000);
+    return '<div class="doc-page">' +
+      '<div class="doc-toolbar">' +
+        '<a class="btn btn--ghost btn--sm" href="cart.html">← Вернуться в корзину</a>' +
+        '<span class="doc-toolbar__spacer"></span>' +
+        '<button class="btn btn--primary btn--sm" type="button" data-print>' + icon('printer', 'btn__icon') + 'Скачать PDF</button>' +
+      '</div>' +
+      (o.isDraft ? '<p class="doc-screen-note mono">Черновик по текущей корзине' + (o.customer.name ? ' для ' + esc(o.customer.name) : '') + ' · ' + esc(formatDateLong(o.createdAt)) + ' · чтобы закрепить КП за заказом, оформите заказ — тогда оно сохранится в личном кабинете.</p>' : '') +
+      '<article class="doc-paper">' +
+        '<header class="doc-head">' +
+          docCompanyHTML() +
+          '<div class="doc-head__contacts">' + docContactsLine() + '</div>' +
+        '</header>' +
+        '<div class="doc-title-row"><h1 class="doc-title">Коммерческое предложение № ' + esc(o.number) + '</h1><span class="doc-date">' + esc(formatDateLong(o.createdAt)) + '</span></div>' +
+        '<p class="doc-to"><span>Кому:</span> <b>' + (toWhom.length ? toWhom.join(', ') : 'уважаемый клиент') + '</b>' + (o.customer.phone ? ' · тел. ' + esc(o.customer.phone) : '') + (o.customer.email && !o.customer.company ? ' · ' + esc(o.customer.email) : '') + '</p>' +
+        '<p class="doc-intro">Delight Focus предлагает оборудование для архитектурной подсветки фасада. Проекторы, линейные светильники, блоки питания, контроллеры и кабельная продукция подобраны в единый комплект и готовы к отгрузке со склада в Махачкале.</p>' +
+        '<table class="doc-table"><thead><tr><th class="num">№</th><th>Наименование</th><th class="num">Кол-во</th><th class="num">Цена, ₽</th><th class="num">Сумма, ₽</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="doc-totals">' + totals + '</div>' +
+        '<div class="doc-terms"><h3>Условия предложения</h3><ul>' +
+          '<li>Коммерческое предложение действительно 14 календарных дней — до ' + esc(formatDateLong(validUntil)) + '</li>' +
+          '<li>Цены указаны в рублях и включают НДС 20%.</li>' +
+          '<li>Оплата: по счёту для юридических лиц или по ссылке для физических лиц.</li>' +
+          '<li>Доставка по России транспортной компанией — бесплатно при заказе от 50 000 ₽, при меньшей сумме — 990 ₽. Самовывоз из Махачкалы — бесплатно.</li>' +
+          '<li>Гарантия: светильники — до 5 лет, блоки питания и контроллеры — 3 года.</li>' +
+          '<li>Срок поставки: позиции в наличии — 3–5 рабочих дней; под заказ — 3–4 недели. Точный срок подтверждает менеджер.</li>' +
+        '</ul></div>' +
+        '<footer class="doc-foot">' +
+          '<div class="doc-sign"><span>Менеджер Delight Focus</span><i></i><small>подпись</small></div>' +
+          '<div class="doc-foot__contacts"><b>' + esc(DF.brand.phone) + '</b><span>' + esc(DF.brand.email) + ' · ' + esc(DF.brand.telegramLabel) + '</span><span>' + esc(DF.brand.address) + '</span></div>' +
+        '</footer>' +
+        '<p class="doc-demo">Демонстрационный документ прототипа. Формируется в браузере и сохраняется в PDF через диалог печати. Не является публичной офертой; реквизиты компании — шаблонные.</p>' +
+      '</article>' +
+    '</div>';
+  }
+
+  function initOfferPage() {
+    var root = document.getElementById('offerRoot');
+    if (!root) return;
+    var offer = null;
+    var orderParam = qsParam('order');
+    if (orderParam) {
+      var order = state.user ? getOrders().filter(function (o) { return o.id === orderParam && o.email === state.user.email; })[0] : null;
+      if (order) offer = offerFromOrder(order);
+    } else if (qsParam('cart') === '1') {
+      offer = offerFromCart();
+    }
+    if (!offer) {
+      root.innerHTML = '<div class="doc-page"><div class="empty-state" style="padding:70px 0">' +
+        '<h3>Не удалось сформировать предложение</h3>' +
+        '<p>' + (orderParam ? 'Заказ не найден или оформлен под другим аккаунтом. Войдите в личный кабинет и откройте документ из раздела «Мои заказы».' : 'Корзина пуста — добавьте оборудование в каталоге, и мы соберём коммерческое предложение автоматически.') + '</p>' +
+        '<div class="empty-state__actions"><a class="btn btn--primary" href="' + (orderParam ? 'account.html#orders' : 'catalog.html') + '">' + (orderParam ? 'В личный кабинет' : 'В каталог') + '</a></div>' +
+      '</div></div>';
+      return;
+    }
+    document.title = 'Коммерческое предложение ' + (offer.number ? '№ ' + offer.number + ' ' : '') + '— Delight Focus';
+    root.innerHTML = offerHTML(offer);
+    if (qsParam('print') === '1') window.setTimeout(function () { window.print(); }, 700);
+  }
+
+  var DOC_TYPES = { invoice: 'Счёт на оплату', spec: 'Спецификация', upd: 'УПД (образец)' };
+
+  function docItemsTable(items, withVat) {
+    var vatRate = 20;
+    var rows = items.map(function (it, i) {
+      var sum = it.price * it.qty;
+      return '<tr><td class="num">' + (i + 1) + '</td><td><b>' + esc(it.name) + '</b>' + (it.spec ? '<small>' + esc(it.spec) + '</small>' : '') + '</td><td class="num">шт.</td><td class="num">' + it.qty + '</td><td class="num">' + money(it.price) + '</td><td class="num">' + money(sum) + '</td>' + (withVat ? '<td class="num">' + money(Math.round(sum * vatRate / (100 + vatRate))) + '</td>' : '') + '</tr>';
+    }).join('');
+    return '<table class="doc-table"><thead><tr><th class="num">№</th><th>Наименование товара</th><th class="num">Ед.</th><th class="num">Кол-во</th><th class="num">Цена, ₽</th><th class="num">Сумма, ₽</th>' + (withVat ? '<th class="num">НДС 20%, ₽</th>' : '') + '</tr></thead><tbody>' + rows + '</tbody></table>';
+  }
+
+  function initDocsPage() {
+    var root = document.getElementById('docsRoot');
+    if (!root) return;
+    var orderParam = qsParam('order');
+    var type = qsParam('type');
+    if (!DOC_TYPES[type]) type = 'invoice';
+    var order = (orderParam && state.user) ? getOrders().filter(function (o) { return o.id === orderParam && o.email === state.user.email; })[0] : null;
+    if (!order) {
+      root.innerHTML = '<div class="doc-page"><div class="empty-state" style="padding:70px 0">' +
+        '<h3>Документ недоступен</h3>' +
+        '<p>' + (!state.user ? 'Документы по заказам доступны после входа в личный кабинет.' : 'Заказ не найден или оформлен под другим аккаунтом.') + '</p>' +
+        '<div class="empty-state__actions"><a class="btn btn--primary" href="' + (state.user ? 'account.html#orders' : 'account.html?tab=login') + '">' + (state.user ? 'К заказам' : 'Войти в кабинет') + '</a></div>' +
+      '</div></div>';
+      return;
+    }
+    document.title = DOC_TYPES[type] + ' по заказу ' + order.id + ' — Delight Focus';
+    var tabs = Object.keys(DOC_TYPES).map(function (id) {
+      return '<a class="doc-tab' + (id === type ? ' is-active' : '') + '" href="docs.html?order=' + encodeURIComponent(order.id) + '&type=' + id + '">' + DOC_TYPES[id] + '</a>';
+    }).join('');
+    var toolbar = '<div class="doc-toolbar">' + tabs + '<span class="doc-toolbar__spacer"></span><a class="btn btn--ghost btn--sm" href="account.html#orders">К заказам</a><button class="btn btn--primary btn--sm" type="button" data-print>' + icon('printer', 'btn__icon') + 'Скачать PDF</button></div>';
+    var r = DF.requisites || {};
+    var supplier = '<b>' + esc(r.legalName) + '</b>, ИНН ' + esc(r.inn) + ', КПП ' + esc(r.kpp) + ', ОГРН ' + esc(r.ogrn) + ', ' + esc(r.address);
+    var buyer = order.customer.company
+      ? '<b>' + esc(order.customer.company) + '</b>, ИНН ' + esc(order.customer.inn || '—') + ', ' + esc(order.customer.address || '')
+      : '<b>' + esc(order.customer.name) + '</b>' + (order.customer.address ? ', ' + esc(order.customer.address) : '');
+    var items = order.items.map(function (it) {
+      var p = getProduct(it.id);
+      return { name: it.name, spec: p ? (p.shortSpecs || []).join(' · ') : '', qty: it.qty, price: it.price };
+    });
+    var goods = order.subtotal - (order.discount || 0);
+    var total = order.total;
+    var vat = Math.round(total * 20 / 120);
+    var dateStr = formatDateLong(order.createdAt);
+    var docNo = order.id.replace(/^DF-/, '');
+    var body = '';
+
+    if (type === 'invoice') {
+      body = '<div class="doc-title-row"><h1 class="doc-title">Счёт на оплату № ' + esc(order.id) + ' от ' + esc(dateStr) + '</h1></div>' +
+        '<div class="doc-parties"><p><span>Поставщик:</span> ' + supplier + '</p><p><span>Покупатель:</span> ' + buyer + '</p><p><span>Основание:</span> заказ № ' + esc(order.id) + ' на сайте delight-focus</p></div>' +
+        docItemsTable(items, false) +
+        '<div class="doc-totals">' +
+          '<div class="doc-total-row"><span>Итого</span><b>' + money(order.subtotal) + '</b></div>' +
+          (order.discount ? '<div class="doc-total-row doc-total-row--discount"><span>' + esc(order.discountLabel || (order.promo ? 'Промокод ' + order.promo : 'Скидка')) + '</span><b>−' + money(order.discount) + '</b></div>' : '') +
+          '<div class="doc-total-row"><span>Доставка</span><b>' + (order.deliveryCost ? money(order.deliveryCost) : 'Бесплатно') + '</b></div>' +
+          '<div class="doc-total-row doc-total-row--grand"><span>Всего к оплате</span><b>' + money(total) + '</b></div>' +
+          '<div class="doc-total-row doc-total-row--small"><span>В том числе НДС 20%</span><b>' + money(vat) + '</b></div>' +
+        '</div>' +
+        '<div class="doc-bank"><h3>Банковские реквизиты поставщика</h3><p>' + esc(r.bankName) + '<br>БИК ' + esc(r.bik) + ' · р/с ' + esc(r.account) + ' · к/с ' + esc(r.corrAccount) + '<br>Получатель: ' + esc(r.legalName) + ', ИНН ' + esc(r.inn) + ', КПП ' + esc(r.kpp) + '</p></div>' +
+        '<p class="doc-sign">Руководитель ____________________ / ' + esc(r.director) + ' /</p>' +
+        '<p class="doc-sign">Главный бухгалтер ____________________</p>';
+    } else if (type === 'spec') {
+      body = '<div class="doc-title-row"><h1 class="doc-title">Спецификация № ' + esc(order.id) + ' от ' + esc(dateStr) + '</h1></div>' +
+        '<div class="doc-parties"><p><span>Поставщик:</span> ' + supplier + '</p><p><span>Покупатель:</span> ' + buyer + '</p></div>' +
+        docItemsTable(items, false) +
+        '<div class="doc-totals">' +
+          '<div class="doc-total-row"><span>Итого</span><b>' + money(order.subtotal) + '</b></div>' +
+          (order.discount ? '<div class="doc-total-row doc-total-row--discount"><span>' + esc(order.discountLabel || (order.promo ? 'Промокод ' + order.promo : 'Скидка')) + '</span><b>−' + money(order.discount) + '</b></div>' : '') +
+          '<div class="doc-total-row"><span>Доставка</span><b>' + (order.deliveryCost ? money(order.deliveryCost) : 'Бесплатно') + '</b></div>' +
+          '<div class="doc-total-row doc-total-row--grand"><span>Всего, с НДС</span><b>' + money(total) + '</b></div>' +
+        '</div>' +
+        '<div class="doc-terms"><h3>Условия поставки</h3><ul>' +
+          '<li>Цены указаны в рублях с учётом НДС 20%.</li>' +
+          '<li>Гарантия: светильники — до 5 лет, блоки питания и контроллеры — 3 года.</li>' +
+          '<li>Доставка: ' + esc(order.deliveryLabel) + (order.deliveryMethod === 'delivery' && order.customer.city ? ', ' + esc(order.customer.city) : '') + '.</li>' +
+          '<li>Срок поставки: позиции в наличии — 3–5 рабочих дней; под заказ — 3–4 недели.</li>' +
+        '</ul></div>' +
+        '<div class="doc-sign-row"><div class="doc-sign"><span>Поставщик</span><i></i><small>подпись</small></div><div class="doc-sign"><span>Покупатель</span><i></i><small>подпись</small></div></div>';
+    } else {
+      body = '<div class="doc-title-row"><h1 class="doc-title">Универсальный передаточный документ (образец)</h1></div>' +
+        '<div class="doc-parties">' +
+          '<p><span>Статус:</span> 1 — счёт-фактура и передаточный документ (акт)</p>' +
+          '<p><span>Продавец:</span> ' + supplier + '</p><p><span>Покупатель:</span> ' + buyer + '</p>' +
+          '<p><span>Основание:</span> заказ № ' + esc(order.id) + ' от ' + esc(dateStr) + ', № документа ' + esc(docNo) + '</p>' +
+        '</div>' +
+        docItemsTable(items, true) +
+        '<div class="doc-totals">' +
+          '<div class="doc-total-row"><span>Всего к оплате</span><b>' + money(total) + '</b></div>' +
+          '<div class="doc-total-row doc-total-row--small"><span>В том числе НДС 20%</span><b>' + money(vat) + '</b></div>' +
+        '</div>' +
+        '<p class="doc-sign">Хозяйственная операция: реализация светотехнического оборудования.</p>' +
+        '<div class="doc-sign-row">' +
+          '<div class="doc-sign"><span>Отгрузку произвёл (продавец)</span><i></i><small>подпись / М.П.</small></div>' +
+          '<div class="doc-sign"><span>Груз получил (покупатель)</span><i></i><small>подпись</small></div>' +
+        '</div>';
+    }
+
+    root.innerHTML = '<div class="doc-page">' + toolbar +
+      '<article class="doc-paper doc-paper--doc">' +
+        '<header class="doc-head">' + docCompanyHTML() + '<div class="doc-head__contacts">' + docContactsLine() + '</div></header>' +
+        body +
+        '<p class="doc-demo">Шаблон документа для демонстрации. Реквизиты поставщика берутся из assets/js/data.js и сейчас шаблонные (ИНН, КПП, банк, директор — заполните своими). Перед отправкой контрагенту проверьте суммы и согласуйте форму с бухгалтерией.</p>' +
+      '</article></div>';
+    if (qsParam('print') === '1') window.setTimeout(function () { window.print(); }, 700);
+  }
+
+  /* ========================================================================
+     Отзывы, блог
+     ======================================================================== */
+
+  function userReviews() {
+    var raw = store.get(KEYS.reviews, []);
+    return Array.isArray(raw) ? raw.filter(function (r) { return r && r.name && r.text; }) : [];
+  }
+
+  function allReviews() { return userReviews().concat(DF.reviews || []); }
+
+  function starsHTML(rating, cls) {
+    var n = Math.max(0, Math.min(5, Math.round(Number(rating) || 0)));
+    var out = '';
+    for (var i = 1; i <= 5; i++) out += '<span class="star' + (i <= n ? ' is-on' : '') + '">' + icon('star') + '</span>';
+    return '<span class="stars' + (cls ? ' ' + cls : '') + '" role="img" aria-label="Оценка ' + n + ' из 5">' + out + '</span>';
+  }
+
+  function reviewCardHTML(r) {
+    var project = r.project ? getProject(r.project) : null;
+    return '<article class="review-card reveal">' +
+      '<div class="review-card__head">' +
+        '<span class="review-card__avatar" aria-hidden="true">' + esc(initials(r.name)) + '</span>' +
+        '<div class="review-card__who"><b>' + esc(r.name) + '</b><span>' + esc([r.role, r.city].filter(Boolean).join(' · ')) + '</span></div>' +
+        (r.mine ? '<span class="badge badge--muted">Ваш отзыв</span>' : '') +
+      '</div>' +
+      '<div class="review-card__meta">' + starsHTML(r.rating) + '<span class="mono">' + esc(formatDateLong(r.date)) + '</span></div>' +
+      '<p class="review-card__text">' + esc(r.text) + '</p>' +
+      (project ? '<a class="arrow-link" href="case.html?id=' + project.id + '">Проект «' + esc(project.title) + '» ' + icon('arrowUpRight') + '</a>' : '') +
+    '</article>';
+  }
+
+  function renderReviews() {
+    var list = allReviews();
+    var sum = list.reduce(function (s, r) { return s + (Number(r.rating) || 0); }, 0);
+    var avg = list.length ? sum / list.length : 0;
+    var summary = document.getElementById('reviewsSummary');
+    if (summary) {
+      var five = list.filter(function (r) { return Number(r.rating) === 5; }).length;
+      var share = list.length ? Math.round(five / list.length * 100) : 0;
+      summary.innerHTML = '<div class="reviews-summary__score"><b>' + avg.toFixed(1).replace('.', ',') + '</b>' + starsHTML(avg) + '<span>' + list.length + ' ' + plural(list.length, ['отзыв', 'отзыва', 'отзывов']) + '</span></div>' +
+        '<div class="reviews-summary__text"><p>Собираем обратную связь после каждого объекта — от управляющих жилых комплексов и застройщиков до монтажных бригад и проектировщиков. ' + share + '% клиентов поставили оценку 5 из 5.</p><p class="summary-note">Отзывы на этой странице — демонстрационные (кроме ваших собственных, они хранятся только в вашем браузере).</p></div>';
+    }
+    var grid = document.getElementById('reviewsGrid');
+    if (grid) {
+      grid.innerHTML = list.map(reviewCardHTML).join('');
+      initReveal(grid);
+    }
+  }
+
+  function handleReviewSubmit(e) {
+    e.preventDefault();
+    var form = e.currentTarget;
+    clearFormErrors(form);
+    clearFormStatus(form);
+    var name = document.getElementById('rvName');
+    var text = document.getElementById('rvText');
+    var consent = document.getElementById('rvConsent');
+    var ratingEl = form.querySelector('input[name="rvRating"]:checked');
+    var ok = true;
+    if (!validateField(name, validName(name.value), 'Укажите имя — минимум 2 символа')) ok = false;
+    if (!validateField(text, String(text.value).trim().length >= 30, 'Расскажите подробнее — минимум 30 символов')) ok = false;
+    if (consent && !consent.checked) {
+      var box = consent.closest('.checkbox');
+      if (box) box.classList.add('is-invalid');
+      ok = false;
+    }
+    if (!ok) {
+      setFormStatus(form, 'Проверьте выделенные поля.', 'error');
+      focusFirstInvalid(form);
+      return;
+    }
+    var list = userReviews();
+    var d = new Date();
+    list.unshift({
+      id: 'u-' + d.getTime().toString(36),
+      name: name.value.trim().replace(/\s+/g, ' '),
+      role: (document.getElementById('rvRole') || {}).value ? document.getElementById('rvRole').value.trim() : '',
+      city: (document.getElementById('rvCity') || {}).value ? document.getElementById('rvCity').value.trim() : '',
+      rating: ratingEl ? parseInt(ratingEl.value, 10) || 5 : 5,
+      date: d.toISOString().slice(0, 10),
+      project: (document.getElementById('rvProject') || {}).value || '',
+      text: text.value.trim(),
+      mine: true
+    });
+    store.set(KEYS.reviews, list);
+    form.reset();
+    setFormStatus(form, 'Спасибо! Отзыв опубликован и сохранён в вашем браузере.', 'success');
+    renderReviews();
+    toast('Спасибо за отзыв!');
+  }
+
+  function initReviewsPage() {
+    var root = document.getElementById('reviewsRoot');
+    if (!root) return;
+    var sel = document.getElementById('rvProject');
+    if (sel) {
+      sel.innerHTML = '<option value="">Без привязки к проекту</option>' + DF.projects.map(function (p) { return '<option value="' + p.id + '">' + esc(p.title) + ' — ' + esc(p.city) + '</option>'; }).join('');
+    }
+    var form = document.getElementById('reviewForm');
+    if (form) form.addEventListener('submit', handleReviewSubmit);
+    renderReviews();
+  }
+
+  function postCardHTML(post) {
+    return '<article class="post-card reveal">' +
+      '<a class="post-card__media" href="article.html?id=' + post.id + '"><img src="' + post.image + '" alt="" loading="lazy" width="720" height="430"><span class="post-card__tag">' + esc(post.tag) + '</span></a>' +
+      '<div class="post-card__body">' +
+        '<div class="post-card__meta mono"><span>' + esc(formatDateLong(post.date)) + '</span><span>' + esc(post.read) + ' чтения</span></div>' +
+        '<h3 class="post-card__title"><a href="article.html?id=' + post.id + '">' + esc(post.title) + '</a></h3>' +
+        '<p class="post-card__excerpt">' + esc(post.excerpt) + '</p>' +
+        '<a class="arrow-link" href="article.html?id=' + post.id + '">Читать статью ' + icon('arrowUpRight') + '</a>' +
+      '</div>' +
+    '</article>';
+  }
+
+  var blogState = { tag: 'Все' };
+
+  function initBlogPage() {
+    var grid = document.getElementById('blogGrid');
+    if (!grid) return;
+    var tags = ['Все'];
+    (DF.posts || []).forEach(function (p) { if (tags.indexOf(p.tag) === -1) tags.push(p.tag); });
+    var host = document.getElementById('blogTags');
+    var render = function () {
+      if (host) {
+        host.innerHTML = tags.map(function (t) {
+          return '<button class="chip' + (t === blogState.tag ? ' is-active' : '') + '" type="button" data-blog-tag="' + esc(t) + '" aria-pressed="' + (t === blogState.tag ? 'true' : 'false') + '">' + esc(t) + '</button>';
+        }).join('');
+      }
+      var list = (DF.posts || []).filter(function (p) { return blogState.tag === 'Все' || p.tag === blogState.tag; });
+      grid.innerHTML = list.map(postCardHTML).join('');
+      initReveal(grid);
+    };
+    render();
+    if (host) {
+      host.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-blog-tag]');
+        if (!b) return;
+        blogState.tag = b.getAttribute('data-blog-tag');
+        render();
+      });
+    }
+  }
+
+  function initWarrantyPage() {
+    var host = document.getElementById('certGrid');
+    if (!host) return;
+    host.innerHTML = (DF.certificates || []).map(function (c, i) {
+      return '<article class="cert-card reveal" data-delay="' + (i % 3) + '">' +
+        '<div class="cert-card__top"><span class="cert-card__tag">' + esc(c.tag) + '</span><span class="cert-card__seal" aria-hidden="true">' + icon('shield') + '</span></div>' +
+        '<h3 class="cert-card__title">' + esc(c.title) + '</h3>' +
+        '<p class="cert-card__sub">' + esc(c.subtitle) + '</p>' +
+        '<dl class="cert-card__meta"><div><dt>Номер</dt><dd class="mono">' + esc(c.number) + '</dd></div><div><dt>Действует</dt><dd>' + esc(c.validity) + '</dd></div><div><dt>Кем выдан</dt><dd>' + esc(c.issuer) + '</dd></div><div><dt>Область</dt><dd>' + esc(c.scope) + '</dd></div></dl>' +
+        '<a class="btn btn--outline btn--sm" href="contacts.html">' + icon('file', 'btn__icon') + 'Запросить копию</a>' +
+      '</article>';
+    }).join('');
+    initReveal(host);
+  }
+
+  function initArticlePage() {
+    var root = document.getElementById('articleRoot');
+    if (!root) return;
+    var post = getPost(qsParam('id'));
+    if (!post) {
+      root.innerHTML = '<div class="container"><div class="empty-state" style="padding:90px 0"><h3>Статья не найдена</h3><p>Возможно, ссылка устарела. Все материалы блога — на отдельной странице.</p><div class="empty-state__actions"><a class="btn btn--primary" href="blog.html">Все статьи</a></div></div></div>';
+      return;
+    }
+    document.title = post.title + ' — блог Delight Focus';
+    var blocks = (post.blocks || []).map(function (b) {
+      if (b.h) return '<h2 class="article__h">' + esc(b.h) + '</h2>';
+      if (b.ul) return '<ul class="article__list">' + b.ul.map(function (li) { return '<li>' + esc(li) + '</li>'; }).join('') + '</ul>';
+      return '<p>' + esc(b.p || '') + '</p>';
+    }).join('');
+    var others = (DF.posts || []).filter(function (p) { return p.id !== post.id; }).slice(0, 3);
+    var calcHref = post.id === 'raschet-svetilnikov' ? 'calculator.html' : 'calculator.html?type=combined';
+    root.innerHTML =
+      '<article class="article">' +
+        '<header class="article__head"><div class="container">' +
+          '<nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="index.html">Главная</a><span aria-hidden="true">/</span><a href="blog.html">Блог</a><span aria-hidden="true">/</span><span aria-current="page">' + esc(post.tag) + '</span></nav>' +
+          '<span class="eyebrow eyebrow--accent">Блог · ' + esc(post.tag) + '</span>' +
+          '<h1 class="h1 article__title">' + esc(post.title) + '</h1>' +
+          '<div class="article__meta mono"><span>' + esc(formatDateLong(post.date)) + '</span><span>' + esc(post.read) + ' чтения</span></div>' +
+        '</div></header>' +
+        '<div class="container"><div class="article__media"><img src="' + post.image + '" alt="' + esc(post.title) + '" width="1400" height="760"></div></div>' +
+        '<div class="container"><div class="article__body">' + blocks +
+          '<div class="article__cta">' +
+            '<div><b>Посчитайте свет для своего фасада</b><span>Калькулятор за пару секунд подберёт светильники, блоки питания, кабель и ориентировочный бюджет.</span></div>' +
+            '<div class="article__cta-actions"><a class="btn btn--primary btn--sm" href="' + calcHref + '">Калькулятор подсветки</a><a class="btn btn--outline btn--sm" href="catalog.html">Каталог оборудования</a></div>' +
+          '</div>' +
+        '</div></div>' +
+      '</article>' +
+      '<section class="section section--tight section--band"><div class="container">' +
+        '<div class="section-head"><div class="section-head__main"><span class="section-head__index">Читайте также</span><h2 class="h2 section-head__title">Другие статьи <em>блога</em></h2></div><div class="section-head__aside"><a class="arrow-link" href="blog.html">Все статьи ' + icon('arrowUpRight') + '</a></div></div>' +
+        '<div class="blog-grid">' + others.map(postCardHTML).join('') + '</div>' +
+      '</div></section>';
+    initReveal(root);
+  }
+
+  /* ========================================================================
      Общие обработчики и запуск
      ======================================================================== */
 
@@ -1997,6 +3538,53 @@
     t = e.target.closest('[data-toggle-fav]');
     if (t) { toggleFavorite(t.getAttribute('data-toggle-fav')); return; }
 
+    t = e.target.closest('[data-toggle-compare]');
+    if (t) { toggleCompare(t.getAttribute('data-toggle-compare')); return; }
+
+    t = e.target.closest('[data-compare-remove]');
+    if (t) { removeCompare(t.getAttribute('data-compare-remove')); if (PAGE === 'compare') renderComparePage(); return; }
+
+    t = e.target.closest('[data-compare-clear]');
+    if (t) { clearCompare(); if (PAGE === 'compare') renderComparePage(); return; }
+
+    t = e.target.closest('[data-compare-diff]');
+    if (t) {
+      var table = document.getElementById('compareTable');
+      if (!table) return;
+      var on = !table.classList.contains('compare-table--diff-only');
+      table.classList.toggle('compare-table--diff-only', on);
+      t.classList.toggle('is-active', on);
+      t.setAttribute('aria-pressed', on ? 'true' : 'false');
+      return;
+    }
+
+    t = e.target.closest('[data-add-kit]');
+    if (t) { addKitToCart(t.getAttribute('data-add-kit')); return; }
+
+    t = e.target.closest('[data-calc-add]');
+    if (t) { addCalcToCart(); return; }
+
+    t = e.target.closest('[data-calc-send]');
+    if (t) { sendCalcToForm(); return; }
+
+    t = e.target.closest('[data-light-type]');
+    if (t) { setLightType(t.getAttribute('data-light-type')); return; }
+
+    t = e.target.closest('[data-buy-project]');
+    if (t) { buyProjectEquipment(t.getAttribute('data-buy-project')); return; }
+
+    t = e.target.closest('[data-print]');
+    if (t) { window.print(); return; }
+
+    t = e.target.closest('[data-repeat-order]');
+    if (t) { repeatOrder(t.getAttribute('data-repeat-order')); return; }
+
+    t = e.target.closest('[data-partner-off]');
+    if (t) { partnerOff(); return; }
+
+    t = e.target.closest('[data-facet-group]');
+    if (t && PAGE === 'catalog') { toggleFacet(t.getAttribute('data-facet-group'), t.getAttribute('data-facet-value')); return; }
+
     t = e.target.closest('[data-project-open]');
     if (t && PAGE === 'projects') { e.preventDefault(); openProjectModal(t.getAttribute('data-project-open')); return; }
 
@@ -2004,11 +3592,7 @@
     if (t) { closeModal(); return; }
 
     if (e.target.closest('#catalogReset')) {
-      catalogState.category = 'Все';
-      catalogState.query = '';
-      var searchInput = document.getElementById('catalogSearch');
-      if (searchInput) searchInput.value = '';
-      renderCatalog();
+      if (PAGE === 'catalog') resetCatalogFilters();
       return;
     }
 
@@ -2072,6 +3656,8 @@
       }
     });
 
+    syncCompareUI();
+
     if (PAGE === 'home') initHome();
     else if (PAGE === 'projects') initProjectsPage();
     else if (PAGE === 'catalog') initCatalogPage();
@@ -2080,6 +3666,16 @@
     else if (PAGE === 'account') initAccountPage();
     else if (PAGE === 'contacts') initContactsPage();
     else if (PAGE === 'partners') bindLeadForm(document.getElementById('partnerForm'), 'Партнёрская заявка');
+    else if (PAGE === 'kits') initKitsPage();
+    else if (PAGE === 'calculator') initCalculatorPage();
+    else if (PAGE === 'compare') initComparePage();
+    else if (PAGE === 'case') initCasePage();
+    else if (PAGE === 'offer') initOfferPage();
+    else if (PAGE === 'docs') initDocsPage();
+    else if (PAGE === 'reviews') initReviewsPage();
+    else if (PAGE === 'blog') initBlogPage();
+    else if (PAGE === 'article') initArticlePage();
+    else if (PAGE === 'warranty') initWarrantyPage();
 
     initReveal(document);
   }

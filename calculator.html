@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Калькулятор подсветки фасада — Delight Focus</title>
+  <meta name="description" content="Калькулятор архитектурной подсветки: укажите площадь фасада, тип здания и приём освещения — получите количество светильников, мощность, блоки питания, кабель и ориентировочный бюджет.">
+  <meta name="theme-color" content="#070707">
+  <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body data-page="calculator" data-header="solid" id="top">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div id="site-header"></div>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero__inner">
+          <nav class="breadcrumbs" aria-label="Хлебные крошки">
+            <a href="index.html">Главная</a><span aria-hidden="true">/</span><a href="catalog.html">Каталог</a><span aria-hidden="true">/</span><span aria-current="page">Калькулятор подсветки</span>
+          </nav>
+          <span class="eyebrow eyebrow--accent">Калькулятор подсветки</span>
+          <h1 class="h1 page-hero__title">Посчитайте свет <em>за 10 секунд</em></h1>
+          <p class="lead page-hero__lead">Укажите площадь фасада, тип здания и приём освещения — калькулятор подберёт светильники, посчитает мощность, блоки питания, контроллеры, кабель и ориентировочный бюджет комплекта.</p>
+          <div class="page-hero__meta">
+            <span>Светильники и мощность</span>
+            <span>Блоки питания и кабель</span>
+            <span>Ориентировочный бюджет</span>
+          </div>
+        </div>
+      </div>
+      <svg class="page-hero__reticle" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+        <circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="52" stroke-dasharray="3 7"/><circle cx="100" cy="100" r="24"/>
+        <path d="M100 0v58M100 142v58M0 100h58M142 100h58"/><circle cx="100" cy="100" r="4.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </section>
+
+    <section class="page-section">
+      <div class="container" id="calcRoot">
+        <div class="calc-layout">
+          <div class="calc-form-card">
+            <div class="calc-form-card__head">
+              <span class="eyebrow">Параметры фасада</span>
+              <h2 class="h3">Что подсвечиваем</h2>
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label" for="calcArea">Площадь подсвечиваемого фасада</label>
+              <div class="calc-area-row">
+                <input class="input calc-area-input" id="calcArea" type="number" inputmode="numeric" min="30" max="50000" step="10" value="600" aria-describedby="calcAreaHint">
+                <span class="calc-area-unit">м²</span>
+              </div>
+              <input class="calc-range" id="calcAreaRange" type="range" min="30" max="20000" step="10" value="600" aria-label="Площадь фасада, ползунок">
+              <div class="calc-range-scale mono"><span>30 м²</span><span>5 000 м²</span><span>20 000 м²</span></div>
+              <p class="field__hint" id="calcAreaHint">Ширина здания × высота подсвечиваемой части. Например, фасад 20 × 30 м — это 600 м². Для числа больше 20 000 введите его в поле вручную.</p>
+            </div>
+
+            <div class="calc-field">
+              <label class="calc-label" for="calcFacade">Тип здания</label>
+              <select class="select" id="calcFacade"></select>
+              <p class="field__hint">От типа здания зависит коэффициент сложности: лепнина, стекло и большая высота требуют запаса по количеству приборов.</p>
+            </div>
+
+            <div class="calc-field">
+              <span class="calc-label">Приём освещения</span>
+              <div class="radio-cards radio-cards--two" id="calcTypes" role="radiogroup" aria-label="Приём освещения"></div>
+            </div>
+          </div>
+
+          <div class="calc-result" id="calcResult" aria-live="polite"></div>
+        </div>
+
+        <div class="calc-how">
+          <h2 class="h3">Как мы считаем</h2>
+          <div class="calc-how__grid">
+            <div class="calc-how__item"><b>01 · Нормы на площадь</b><p>Контур — около 0,045 пог. м линии на 1 м² фасада. Заливка — один прибор W60 на 15 м² или W120 на 30 м². Акцент — один прожектор M12 на 10 м². Для сложных фасадов применяется коэффициент 1,05–1,2.</p></div>
+            <div class="calc-how__item"><b>02 · Питание с запасом</b><p>Мощность светильников суммируется, к нагрузке добавляется 25% запаса. Блок P240 закрывает до 240 Вт нагрузки 24 В, блок P480 — до 480 Вт нагрузки 48 В.</p></div>
+            <div class="calc-how__item"><b>03 · Управление и кабель</b><p>Одна группа — до 20 приборов, контроллер C4 управляет четырьмя группами. Кабель К10: 1,3 м на погонный метр контура и около 6 м на точечный прибор, бухтами по 10 м.</p></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section--tight section--band" id="calcLead">
+      <div class="container">
+        <div class="contact-grid">
+          <div class="contact-info reveal">
+            <span class="section-head__index">Точный расчёт</span>
+            <h2 class="h2">Уточним расчёт <em>под ваш объект</em></h2>
+            <p class="lead">Калькулятор даёт ориентир. Инженер уточнит количество приборов по фото или чертежам фасада, проверит нагрузку, соберёт спецификацию и подготовит коммерческое предложение.</p>
+            <div class="contact-list">
+              <div class="contact-item"><span class="contact-item__label">Телефон</span><a class="contact-item__value" href="tel:+79612202040">+7 961 220-20-40</a></div>
+              <div class="contact-item"><span class="contact-item__label">E-mail</span><a class="contact-item__value" href="mailto:delight_focus@mail.ru">delight_focus@mail.ru</a></div>
+              <div class="contact-item"><span class="contact-item__label">Telegram</span><a class="contact-item__value" href="https://t.me/delight_focus" target="_blank" rel="noopener">@delight_focus</a></div>
+            </div>
+            <span class="mono">Ответим в течение рабочего дня · Пн–Пт 09:00–19:00 (МСК)</span>
+          </div>
+
+          <div class="form-card reveal" data-delay="1">
+            <div class="form-card__head">
+              <h3>Отправить расчёт инженеру</h3>
+              <p>Нажмите «Отправить расчёт инженеру» в результате — состав комплекта подставится в сообщение автоматически. Или опишите объект своими словами.</p>
+            </div>
+            <form class="form-grid" id="calcLeadForm" novalidate>
+              <div class="field">
+                <label for="calcName">Имя <span class="req">*</span></label>
+                <input class="input" id="calcName" name="name" type="text" autocomplete="name" placeholder="Как к вам обращаться">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="calcPhone">Телефон <span class="req">*</span></label>
+                <input class="input" id="calcPhone" name="phone" type="tel" data-phone autocomplete="tel">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="calcEmail">E-mail</label>
+                <input class="input" id="calcEmail" name="email" type="email" autocomplete="email" placeholder="name@company.ru">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="calcTopic">Что дальше</label>
+                <select class="select" id="calcTopic" name="topic">
+                  <option value="equipment">Нужна спецификация и КП</option>
+                  <option value="facade">Нужен проект подсветки под ключ</option>
+                  <option value="equipment">Хочу купить оборудование</option>
+                  <option value="other">Другое</option>
+                </select>
+              </div>
+              <div class="field field--full">
+                <label for="calcLeadMessage">Расчёт или описание объекта</label>
+                <textarea class="textarea" id="calcLeadMessage" name="message" rows="6" placeholder="Площадь, тип здания, город, сроки"></textarea>
+              </div>
+              <div class="field field--full">
+                <label class="checkbox">
+                  <input type="checkbox" name="consent">
+                  <span class="checkbox__box"></span>
+                  <span>Согласен с <a href="privacy.html" target="_blank" rel="noopener">политикой конфиденциальности</a> и обработкой персональных данных <span style="color:var(--accent)">*</span></span>
+                </label>
+              </div>
+              <div class="field field--full">
+                <div class="form-status" role="status" aria-live="polite"></div>
+              </div>
+              <div class="field field--full" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px">
+                <button class="btn btn--primary" type="submit">Отправить заявку
+                  <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
+                </button>
+                <span class="form-note">Демо-режим: заявка сохраняется только в вашем браузере.</span>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <noscript>
+      <div class="container" style="padding-bottom:60px">
+        <p class="lead">Для работы калькулятора включите JavaScript в браузере.</p>
+      </div>
+    </noscript>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+</body>
+</html>

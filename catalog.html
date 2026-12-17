@@ -57,9 +57,27 @@
           </div>
         </div>
 
+        <div class="catalog-tools">
+          <button class="btn btn--outline btn--sm catalog-facet-toggle" type="button" id="catalogFacetToggle" aria-expanded="true" aria-controls="catalogFacetPanel">
+            <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></span>
+            Фильтры по характеристикам <small></small>
+          </button>
+          <a class="btn btn--ghost btn--sm" href="calculator.html">Калькулятор подсветки</a>
+          <a class="btn btn--ghost btn--sm" href="kits.html">Готовые комплекты</a>
+          <a class="btn btn--outline btn--sm catalog-compare-link" id="catalogCompareLink" href="compare.html" hidden>
+            <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="5" width="6" height="14" rx="1"/><rect x="14" y="5" width="6" height="14" rx="1"/><path d="M10 12h4"/></svg></span>
+            Сравнить товары <span class="count-badge" id="catalogCompareCount">0</span>
+          </a>
+        </div>
+
+        <div class="facet-panel" id="catalogFacetPanel">
+          <div class="facet-groups" id="catalogFacets"></div>
+        </div>
+        <div class="facet-active" id="catalogActiveFilters" hidden></div>
+
         <div class="catalog-result-bar">
           <span id="catalogCount" role="status" aria-live="polite">Загрузка каталога…</span>
-          <span>Цены указаны с НДС · розница</span>
+          <span>Цены указаны с НДС · розница · партнёрам — прайс со скидкой</span>
         </div>
 
         <div class="product-grid" id="catalogGrid"></div>
@@ -77,9 +95,10 @@
         </div>
 
         <div class="catalog-note">
-          <p><b>Нужен комплект на объект?</b> Пришлите фасад, высоту установки и задачу — инженер подберёт оборудование, посчитает количество и подготовит спецификацию с ценой в течение рабочего дня.</p>
+          <p><b>Нужен комплект на объект?</b> Пришлите фасад, высоту установки и задачу — инженер подберёт оборудование, посчитает количество и подготовит спецификацию с ценой в течение рабочего дня. Или посчитайте ориентировочный бюджет сами в <a href="calculator.html">калькуляторе подсветки</a>.</p>
           <div style="display:flex;flex-wrap:wrap;gap:10px">
             <a class="btn btn--outline btn--sm" href="contacts.html">Запросить спецификацию</a>
+            <a class="btn btn--outline btn--sm" href="calculator.html">Калькулятор подсветки</a>
             <a class="btn btn--primary btn--sm" href="cart.html">Перейти в корзину
               <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
             </a>
