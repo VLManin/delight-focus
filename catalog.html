@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Каталог оборудования — Delight Focus</title>
+  <meta name="description" content="Каталог оборудования для архитектурной подсветки: прожекторы, линейные светильники, заливающие приборы, DMX-управление и блоки питания. Цены, характеристики, доставка по России.">
+  <meta name="theme-color" content="#070707">
+  <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body data-page="catalog" data-header="solid" id="top">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div id="site-header"></div>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero__inner">
+          <nav class="breadcrumbs" aria-label="Хлебные крошки">
+            <a href="index.html">Главная</a><span aria-hidden="true">/</span><span aria-current="page">Каталог</span>
+          </nav>
+          <span class="eyebrow eyebrow--accent">Каталог оборудования</span>
+          <h1 class="h1 page-hero__title">Каталог <em>оборудования</em></h1>
+          <p class="lead page-hero__lead">Прожекторы, линейные светильники, wall washer и системы управления для архитектурной подсветки. Подбираем под задачу, считаем комплект на объект и поставляем по России.</p>
+          <div class="page-hero__meta">
+            <span>Гарантия до 5 лет</span>
+            <span>Доставка по России</span>
+            <span>Помощь инженера с подбором</span>
+          </div>
+        </div>
+      </div>
+      <svg class="page-hero__reticle" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+        <circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="52" stroke-dasharray="3 7"/><circle cx="100" cy="100" r="24"/>
+        <path d="M100 0v58M100 142v58M0 100h58M142 100h58"/><circle cx="100" cy="100" r="4.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </section>
+
+    <section class="page-section">
+      <div class="container">
+        <div class="filter-bar">
+          <div class="filters" id="catalogFilters" role="group" aria-label="Категории товаров"></div>
+          <div class="filter-tools">
+            <div class="search-field">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.5 4.5"/></svg>
+              <input class="input" id="catalogSearch" type="search" placeholder="Поиск по каталогу" aria-label="Поиск по каталогу" autocomplete="off">
+            </div>
+            <select class="select" id="catalogSort" aria-label="Сортировка товаров">
+              <option value="popular">По популярности</option>
+              <option value="price-asc">Сначала дешевле</option>
+              <option value="price-desc">Сначала дороже</option>
+              <option value="rating">По рейтингу</option>
+              <option value="new">Сначала новинки</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="catalog-result-bar">
+          <span id="catalogCount" role="status" aria-live="polite">Загрузка каталога…</span>
+          <span>Цены указаны с НДС · розница</span>
+        </div>
+
+        <div class="product-grid" id="catalogGrid"></div>
+
+        <div class="empty-state" id="catalogEmpty" hidden>
+          <div class="empty-state__icon">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4.5 4.5"/></svg>
+          </div>
+          <h3>Ничего не найдено</h3>
+          <p>Попробуйте изменить запрос или сбросить фильтр категории. Если нужной позиции нет в каталоге — подберём аналог под задачу.</p>
+          <div class="empty-state__actions">
+            <button class="btn btn--primary" type="button" id="catalogReset">Сбросить фильтры</button>
+            <a class="btn btn--outline" href="contacts.html">Запросить подбор</a>
+          </div>
+        </div>
+
+        <div class="catalog-note">
+          <p><b>Нужен комплект на объект?</b> Пришлите фасад, высоту установки и задачу — инженер подберёт оборудование, посчитает количество и подготовит спецификацию с ценой в течение рабочего дня.</p>
+          <div style="display:flex;flex-wrap:wrap;gap:10px">
+            <a class="btn btn--outline btn--sm" href="contacts.html">Запросить спецификацию</a>
+            <a class="btn btn--primary btn--sm" href="cart.html">Перейти в корзину
+              <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <noscript>
+      <div class="container" style="padding-bottom:60px">
+        <p class="lead">Для отображения каталога включите JavaScript в браузере.</p>
+      </div>
+    </noscript>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+</body>
+</html>

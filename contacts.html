@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Контакты — Delight Focus</title>
+  <meta name="description" content="Контакты Delight Focus: Махачкала, ул. Ирчи Казака, 20. Телефон +7 961 220-20-40, e-mail delight_focus@mail.ru, Telegram @delight_focus. Архитектурное освещение по всей России.">
+  <meta name="theme-color" content="#070707">
+  <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/css/styles.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body data-page="contacts" data-header="solid" id="top">
+  <a class="skip-link" href="#main">Перейти к содержимому</a>
+
+  <div id="site-header"></div>
+
+  <main id="main">
+    <section class="page-hero">
+      <div class="container">
+        <div class="page-hero__inner">
+          <nav class="breadcrumbs" aria-label="Хлебные крошки">
+            <a href="index.html">Главная</a><span aria-hidden="true">/</span><span aria-current="page">Контакты</span>
+          </nav>
+          <span class="eyebrow eyebrow--accent">Контакты</span>
+          <h1 class="h1 page-hero__title">Обсудим <em>ваш объект</em></h1>
+          <p class="lead page-hero__lead">Махачкала, ул. Ирчи Казака, 20. Работаем по России: консультации, выезд на объект, поставка и монтаж. Напишите или позвоните — ответим в течение рабочего дня.</p>
+          <div class="page-hero__meta">
+            <span>Пн–Пт 09:00–19:00 (МСК)</span>
+            <span>+7 961 220-20-40</span>
+            <span>delight_focus@mail.ru</span>
+          </div>
+        </div>
+      </div>
+      <svg class="page-hero__reticle" viewBox="0 0 200 200" fill="none" stroke="currentColor" stroke-width="1" aria-hidden="true">
+        <circle cx="100" cy="100" r="78"/><circle cx="100" cy="100" r="52" stroke-dasharray="3 7"/><circle cx="100" cy="100" r="24"/>
+        <path d="M100 0v58M100 142v58M0 100h58M142 100h58"/><circle cx="100" cy="100" r="4.5" fill="currentColor" stroke="none"/>
+      </svg>
+    </section>
+
+    <section class="page-section">
+      <div class="container">
+        <div class="contact-grid">
+          <div class="contact-info reveal">
+            <span class="section-head__index">Как связаться</span>
+            <h2 class="h2">Мы на <em>связи</em></h2>
+            <p class="lead">Выберите удобный способ. Для быстрой оценки объекта достаточно фото фасада и пары слов о задаче.</p>
+
+            <div class="contact-methods">
+              <a class="contact-method" href="tel:+79612202040">
+                <span class="contact-method__label">Телефон</span>
+                <span class="contact-method__value">+7 961 220-20-40</span>
+                <small>Звонки Пн–Пт, 09:00–19:00 (МСК)</small>
+              </a>
+              <a class="contact-method" href="mailto:delight_focus@mail.ru">
+                <span class="contact-method__label">E-mail</span>
+                <span class="contact-method__value">delight_focus@mail.ru</span>
+                <small>Для чертежей, спецификаций и запросов</small>
+              </a>
+              <a class="contact-method" href="https://t.me/delight_focus" target="_blank" rel="noopener">
+                <span class="contact-method__label">Telegram</span>
+                <span class="contact-method__value">@delight_focus</span>
+                <small>Самый быстрый способ: присылайте фото и файлы</small>
+              </a>
+              <div class="contact-method">
+                <span class="contact-method__label">Офис</span>
+                <span class="contact-method__value">Махачкала, ул. Ирчи Казака, 20</span>
+                <small>Приём по предварительной договорённости</small>
+              </div>
+            </div>
+
+            <div class="map-frame" style="width:100%;margin-top:8px" role="img" aria-label="Схема расположения офиса: Махачкала, ул. Ирчи Казака, 20, координаты 42.98° N — 47.50° E">
+              <div class="map-frame__pin">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11Z"/><circle cx="12" cy="10" r="2.6"/></svg>
+                <div><b>Delight Focus · офис</b><span>42.98° N — 47.50° E · Махачкала</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="form-card reveal" data-delay="1">
+            <div class="form-card__head">
+              <h3>Написать нам</h3>
+              <p>Опишите задачу — инженер свяжется с вами в течение рабочего дня и подготовит предварительный расчёт.</p>
+            </div>
+            <form class="form-grid" id="contactForm" novalidate>
+              <div class="field">
+                <label for="contactName">Имя <span class="req">*</span></label>
+                <input class="input" id="contactName" name="name" type="text" autocomplete="name" placeholder="Как к вам обращаться">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="contactPhone">Телефон <span class="req">*</span></label>
+                <input class="input" id="contactPhone" name="phone" type="tel" data-phone autocomplete="tel">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="contactEmail">E-mail</label>
+                <input class="input" id="contactEmail" name="email" type="email" autocomplete="email" placeholder="name@company.ru">
+                <span class="field__error" role="alert"></span>
+              </div>
+              <div class="field">
+                <label for="contactTopic">Тема обращения</label>
+                <select class="select" id="contactTopic" name="topic">
+                  <option value="project">Подсветка объекта «под ключ»</option>
+                  <option value="equipment">Подбор и покупка оборудования</option>
+                  <option value="service">Сервис и обслуживание</option>
+                  <option value="partner">Партнёрство</option>
+                  <option value="other">Другое</option>
+                </select>
+              </div>
+              <div class="field field--full">
+                <label for="contactMessage">Сообщение</label>
+                <textarea class="textarea" id="contactMessage" name="message" placeholder="Город, тип объекта, задача, сроки — или просто вопрос"></textarea>
+              </div>
+              <div class="field field--full">
+                <label class="checkbox">
+                  <input type="checkbox" name="consent">
+                  <span class="checkbox__box"></span>
+                  <span>Согласен с <a href="privacy.html" target="_blank" rel="noopener">политикой конфиденциальности</a> и обработкой персональных данных <span style="color:var(--accent)">*</span></span>
+                </label>
+              </div>
+              <div class="field field--full">
+                <div class="form-status" role="status" aria-live="polite"></div>
+              </div>
+              <div class="field field--full" style="flex-direction:row;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px">
+                <button class="btn btn--primary" type="submit">Отправить сообщение
+                  <span class="btn__icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></span>
+                </button>
+                <a class="btn btn--outline btn--sm" href="https://t.me/delight_focus" target="_blank" rel="noopener">Написать в Telegram</a>
+              </div>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="page-section page-section--band page-section--tight">
+      <div class="container">
+        <div class="section-head">
+          <div class="section-head__main">
+            <span class="section-head__index">Вопрос — ответ</span>
+            <h2 class="h2 section-head__title">Частые <em>вопросы</em></h2>
+          </div>
+        </div>
+        <div class="faq-list">
+          <details class="faq-item">
+            <summary>Сколько стоит архитектурная подсветка здания?</summary>
+            <p>Стоимость зависит от площади фасада, высоты, количества и типа приборов, сложности монтажа и сценария управления. После короткого брифинга мы делаем светотехнический расчёт и предварительную смету — это занимает один рабочий день и ни к чему не обязывает.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Вы работаете в других городах?</summary>
+            <p>Да. Офис находится в Махачкале, но проектируем и поставляем оборудование по всей России. Монтаж выполняем своей бригадой или совместно с проверенными подрядчиками на месте, а пусконаладку и настройку сценариев проводит наш инженер.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Можно ли купить оборудование без монтажа?</summary>
+            <p>Конечно. В <a href="catalog.html" style="color:var(--accent)">каталоге</a> можно оформить заказ на светильники, блоки питания и контроллеры через корзину. Если сомневаетесь в выборе — инженер поможет подобрать комплект и рассчитать нагрузку на линии.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Что входит в гарантию?</summary>
+            <p>На оборудование действует гарантия до 5 лет в зависимости от позиции, на монтажные работы — гарантия по договору. После сдачи объекта мы настраиваем световые сценарии и остаёмся на сервисном сопровождении.</p>
+          </details>
+          <details class="faq-item">
+            <summary>Как получить коммерческое предложение для юрлица?</summary>
+            <p>Оставьте заявку или напишите на почту. Подготовим спецификацию и счёт для оплаты по безналичному расчёту, предоставим закрывающие документы. В корзине при оформлении заказа выберите способ оплаты «Счёт для юрлица».</p>
+          </details>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="site-footer"></div>
+
+  <script src="assets/js/data.js" defer></script>
+  <script src="assets/js/app.js" defer></script>
+</body>
+</html>
