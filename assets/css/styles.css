@@ -1914,6 +1914,7 @@ body.has-compare-tray .toast-stack { bottom: 96px; }
 .try-layout { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: clamp(18px, 2.4vw, 32px); align-items: start; }
 .try-controls { display: flex; flex-direction: column; padding: clamp(20px, 2.6vw, 34px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .try-step { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 12px; padding: 20px 0; border-top: 1px solid var(--line); }
+.try-step > .calc-field { grid-column: 2; min-width: 0; }
 .try-step:first-child { padding-top: 0; border-top: 0; }
 .try-step:last-child { padding-bottom: 0; }
 .try-step__num { padding-top: 2px; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.14em; color: var(--accent); }
@@ -1936,6 +1937,9 @@ body.has-compare-tray .toast-stack { bottom: 96px; }
 .try-result { display: flex; flex-direction: column; gap: 14px; padding: clamp(18px, 2.2vw, 28px); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
 .try-result__head { display: flex; flex-direction: column; gap: 8px; }
 .try-result__head p { font-size: 13.5px; line-height: 1.55; color: var(--text-dim); }
+.try-result__note { padding: 10px 12px; border: 1px solid var(--line); border-left: 2px solid var(--accent); background: var(--ink-2); font-size: 12.5px; line-height: 1.5; color: var(--text-dim); }
+.try-result__note:empty { display: none; }
+.try-result__note b { color: var(--text); font-weight: 600; }
 
 /* --- Интерактивная схема типов подсветки ----------------------------------- */
 
@@ -2430,6 +2434,7 @@ body.has-compare-tray .toast-stack { bottom: 96px; }
   .footer-grid { grid-template-columns: 1fr; }
   .calc-tiles { grid-template-columns: 1fr 1fr; }
   .try-step { grid-template-columns: 1fr; gap: 8px; }
+  .try-step > .calc-field { grid-column: 1; }
   .try-result .calc-actions .btn { flex: 1 1 100%; justify-content: center; }
   .lt-tab { flex: 1 1 auto; justify-content: center; }
   .lt-panel__cols { grid-template-columns: 1fr; }

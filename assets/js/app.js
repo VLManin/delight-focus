@@ -3060,9 +3060,28 @@
   var TRY_MODEL_URL = 'assets/models/u2netp.onnx';
   var TRY_ORT_URL = 'assets/models/ort/ort.wasm.min.js';
   var TRY_ORT_PATH = 'assets/models/ort/';
+  /* Как светильник работает на фасаде: mounting — способ установки и характер потока.
+     flood: spread — расширение луча (полуширина на единицу высоты), reach — высота потока
+            в долях кадра, gapK — шаг расстановки в долях высоты фасада;
+     accent: spread — полуширина узкого луча, reach — дальность;
+     contour: bar — длина линейного светильника в долях ширины кадра. */
+  var TRY_GEAR = {
+    'volna-w60': { mode: 'flood', spread: 0.46, reach: 0.68, gapK: 1.25 },
+    'focus-w120': { mode: 'flood', spread: 0.60, reach: 0.92, gapK: 1.8 },
+    'focus-m12': { mode: 'accent', spread: 0.075, reach: 0.90 },
+    'beam-g48': { mode: 'accent', spread: 0.140, reach: 1.00 },
+    'kontur-mini': { mode: 'contour', bar: 0.018 },
+    'liniya-l600': { mode: 'contour', bar: 0.032 },
+    'liniya-l1200-rgbw': { mode: 'contour', bar: 0.060 }
+  };
+  var TRY_MODE_HINT = {
+    flood: 'Прожекторы ставятся у основания фасада и светят вверх.',
+    accent: 'По прожектору у основания каждой башни и выступа, узкий луч вверх.',
+    contour: 'Линейные светильники по карнизам и верхнему контуру здания.'
+  };
   var tryState = {
-    type: 'flood', temp: 0, bright: 70, on: true,
-    canvas: null, base: null, mask: null, maskInfo: null, edges: null,
+    type: 'flood', product: '', temp: 0, bright: 70, on: true,
+    canvas: null, base: null, mask: null, maskInfo: null, edges: null, plan: null,
     token: 0, session: null, sessionPromise: null, ortPromise: null
   };
 
@@ -3127,11 +3146,65 @@
     }
     roofline.sort(function (p, q) { return p - q; });
     var medianTop = roofline.length ? roofline[Math.floor(roofline.length / 2)] : H;
+    var peaks = tryFindPeaks(tsm, tprof, medianTop, xMin, xMax, W, H);
+    var axes = [];
+    for (var pk = 0; pk < peaks.length; pk++) {
+      var ptop = tsm[peaks[pk]] < H ? tsm[peaks[pk]] : topY[peaks[pk]];
+      axes.push(tryTowerAxis(alpha, baseY, peaks[pk], ptop, W, H));
+    }
     return {
       alpha: alpha, m: m, baseY: baseY, topY: topY, tsm: tsm, tprof: tprof,
       xMin: xMin, xMax: xMax, medianTop: medianTop,
-      peaks: tryFindPeaks(tsm, tprof, medianTop, xMin, xMax, W, H), w: W, h: H, full: false
+      peaks: peaks, axes: axes, w: W, h: H, full: false
     };
+  }
+
+  /* Ось башни: тянем силуэт вниз от вершины, пока он остаётся узким (ствол башни),
+     затем продлеваем ось до линии основания. Из-за перспективы высокие башни
+     наклонены, поэтому прожектор встаёт к подножию, а луч идёт вдоль ствола. */
+  function tryTowerAxis(alpha, baseY, px, top, W, H) {
+    var samples = [];
+    var cx = px, wide = Math.round(W * 0.115);
+    var y0 = Math.max(0, Math.round(top));
+    for (var y = y0; y < H; y += 4) {
+      var hit = -1;
+      for (var d = 0; d <= 40; d++) {
+        var xa = cx - d, xb = cx + d;
+        if (xa >= 0 && alpha[y * W + xa] > 128) { hit = xa; break; }
+        if (xb < W && alpha[y * W + xb] > 128) { hit = xb; break; }
+      }
+      if (hit < 0) continue;
+      var lo = hit, hi = hit;
+      while (lo > 0 && alpha[y * W + lo - 1] > 128) lo--;
+      while (hi < W - 1 && alpha[y * W + hi + 1] > 128) hi++;
+      if (hi - lo + 1 > wide) break;
+      var c = (lo + hi) / 2;
+      samples.push([y, c]);
+      cx = Math.round(c);
+    }
+    if (samples.length < 4) return null;
+    var n = samples.length, sy = 0, sx = 0, syy = 0, sxy = 0;
+    for (var i = 0; i < n; i++) {
+      var yy = samples[i][0], xx = samples[i][1];
+      sy += yy; sx += xx; syy += yy * yy; sxy += xx * yy;
+    }
+    var den = n * syy - sy * sy;
+    if (!den) return null;
+    var a = (n * sxy - sy * sx) / den;
+    var b = (sx - a * sy) / n;
+    if (Math.abs(a) > 0.6) return null;
+    var yb = baseY[tryClamp(Math.round(px), 0, W - 1)];
+    if (yb <= 0) return null;
+    var bx = a * yb + b;
+    for (var k = 0; k < 2; k++) {
+      var bxi = tryClamp(Math.round(bx), 0, W - 1);
+      if (baseY[bxi] <= 0) break;
+      yb = baseY[bxi];
+      bx = a * yb + b;
+    }
+    var baseX = Math.round(bx);
+    if (baseX < 0 || baseX >= W || baseY[baseX] <= 0) return null;
+    return { x: px, top: top, baseX: baseX, baseY: baseY[baseX] };
   }
 
   function tryFindPeaks(tsm, tprof, medianTop, xMin, xMax, W, H) {
@@ -3174,6 +3247,124 @@
     var peaks = [];
     for (var k = 0; k < 5; k++) peaks.push(Math.round((k + 0.5) * W / 5));
     return { alpha: null, baseY: baseY, topY: topY, xMin: 0, xMax: W - 1, peaks: peaks, w: W, h: H, full: true };
+  }
+
+  /* --- оборудование: список приборов для приёма и выбранный прибор --- */
+  function tryTypeProducts(t) {
+    return ((t && t.products) || []).map(getProduct).filter(Boolean);
+  }
+
+  function tryCurrentProduct(t) {
+    t = t || lightTypeById(tryState.type) || (DF.lightTypes || [])[0];
+    var list = tryTypeProducts(t);
+    for (var i = 0; i < list.length; i++) if (list[i].id === tryState.product) return list[i];
+    return list[0] || null;
+  }
+
+  /* --- расстановка светильников: где их поставить для наилучшего освещения ---
+     Заливка: прожекторы у основания фасада (шаг — по высоте фасада и оптике прибора)
+     плюс по прибору у основания каждой башни/выступа.
+     Акцент: по узкому прожектору у основания каждой башни/выступа, луч вверх.
+     Контур: линейные светильники по пологим участкам верхнего силуэта (карнизы). */
+  function tryPlanFixtures(info, type, product) {
+    var W = info.w, H = info.h, baseY = info.baseY;
+    var pid = product && product.id;
+    var gear = TRY_GEAR[pid] || TRY_GEAR[type === 'contour' ? 'liniya-l600' : (type === 'accent' ? 'focus-m12' : 'volna-w60')];
+    var plan = { kind: gear.mode, gear: gear, productId: pid || '', spots: [], bars: [] };
+    var xMin = Math.max(0, info.xMin), xMax = Math.min(W - 1, info.xMax);
+    var x, y, k;
+    if (xMax - xMin < 8) return plan;
+
+    if (gear.mode === 'contour') {
+      var tsm = info.tsm;
+      if (!tsm) return plan;
+      var len = Math.max(10, Math.round(gear.bar * W));
+      var step = len * 1.45;
+      var acc = step * 0.55;
+      for (x = xMin + 2; x + len <= xMax; x++) {
+        y = tsm[x];
+        var y2 = tsm[x + len];
+        if (y >= H || y2 >= H || y < 0) continue;
+        if (baseY[x] <= 0) continue;
+        // только пологие участки силуэта — карнизы, парапеты, скаты; стороны башен пропускаем
+        if (Math.abs(y2 - y) / len > 0.32) continue;
+        if (Math.abs(tsm[Math.min(W - 1, x + 2)] - tsm[Math.max(0, x - 2)]) > 5) continue;
+        acc += 1;
+        if (acc >= step) {
+          acc = 0;
+          plan.bars.push({ x0: x + 1, y0: y + 1, x1: x + len - 1, y1: y2 + 1 });
+        }
+      }
+      return plan;
+    }
+
+    var picks = [];
+    var peaks = info.peaks || [];
+    var axes = info.axes || [];
+    if (gear.mode === 'accent') {
+      for (k = 0; k < peaks.length; k++) {
+        var ax = axes[k] || null;
+        x = ax ? ax.baseX : peaks[k];
+        if (x >= 0 && x < W && baseY[x] > 0) {
+          // основание башни + точка прицеливания (вершина) для луча вдоль ствола
+          picks.push({ x: x, peak: true, ax: ax ? ax.x : null, ay: ax ? ax.top : null });
+        }
+      }
+      if (!picks.length) {
+        for (k = 0; k < 3; k++) picks.push({ x: Math.round(xMin + (k + 0.5) * (xMax - xMin) / 3), peak: false, ax: null, ay: null });
+      }
+      picks.sort(function (a, b) { return a.x - b.x; });
+      var aded = [], agap = Math.max(10, Math.round(W * 0.025));
+      for (k = 0; k < picks.length; k++) {
+        if (aded.length && picks[k].x - aded[aded.length - 1].x < agap) continue;
+        aded.push(picks[k]);
+      }
+      picks = aded;
+    } else {
+      // медианная высота фасада по колонкам здания
+      var hs = [];
+      for (x = xMin; x <= xMax; x++) {
+        var by = baseY[x];
+        if (by <= 0) continue;
+        var tp = (info.tprof && info.tprof[x] < H) ? info.tprof[x] : by;
+        var hh = by - tp;
+        if (hh > H * 0.04) hs.push(hh);
+      }
+      hs.sort(function (a, b) { return a - b; });
+      var hMed = hs.length ? hs[Math.floor(hs.length / 2)] : H * 0.35;
+      var spacing = tryClamp(gear.spread * hMed * gear.gapK, W * 0.04, W * 0.2);
+      var width = xMax - xMin;
+      var n = Math.max(3, Math.round(width / spacing));
+      for (k = 0; k < n; k++) picks.push({ x: Math.round(xMin + (k + 0.5) * width / n), peak: false });
+      // прожекторы у основания башен и выступов — приоритетнее равномерной сетки
+      for (k = 0; k < peaks.length; k++) {
+        var fax = axes[k] || null;
+        x = fax ? fax.baseX : peaks[k];
+        if (x >= 0 && x < W && baseY[x] > 0) picks.push({ x: x, peak: true });
+      }
+      picks.sort(function (a, b) { return a.x - b.x; });
+      var minGap = Math.max(8, spacing * 0.42);
+      var ded = [];
+      for (k = 0; k < picks.length; k++) {
+        var cur = picks[k];
+        if (ded.length && cur.x - ded[ded.length - 1].x < minGap) {
+          if (cur.peak && !ded[ded.length - 1].peak) ded[ded.length - 1] = cur;
+          continue;
+        }
+        ded.push(cur);
+      }
+      picks = ded;
+      if (picks.length > 16) {
+        var thin = [], every = picks.length / 16;
+        for (k = 0; k < 16; k++) thin.push(picks[Math.round(k * every)]);
+        picks = thin;
+      }
+    }
+    for (k = 0; k < picks.length; k++) {
+      x = picks[k].x;
+      if (baseY[x] > 0) plan.spots.push({ x: x, y: baseY[x], peak: picks[k].peak, ax: picks[k].ax != null ? picks[k].ax : null, ay: picks[k].ay != null ? picks[k].ay : null });
+    }
+    return plan;
   }
 
   /* --- вечерний вид: синие сумерки для фона, приглушённый фасад --- */
@@ -3294,36 +3485,36 @@
     return t2;
   }
 
-  function tryFieldFlood(W, H, info, m) {
+  /* заливка: поток от каждого прожектора у основания — конус вверх, расширяющийся с высотой */
+  function tryFieldFlood(W, H, info, m, plan) {
     var L = new Float32Array(W * H);
-    var fallH = 0.52 * H;
-    var x, y, i, k;
-    for (x = info.xMin; x <= info.xMax; x++) {
-      var by = info.baseY[x];
+    var gear = plan.gear;
+    var reach = Math.max(H * 0.25, gear.reach * H);
+    var spread = gear.spread;
+    var s = W / 1200;
+    var spots = plan.spots;
+    for (var k = 0; k < spots.length; k++) {
+      var px = spots[k].x, by = spots[k].y;
       if (by <= 0) continue;
-      for (y = 0; y < by; y++) {
-        i = y * W + x;
-        if (m && m[i] < 0.01) continue;
+      var yTop = Math.max(0, Math.floor(by - reach * 1.5));
+      for (var y = yTop; y <= by; y++) {
         var h = by - y;
-        L[i] = Math.pow(tryClamp(1 - h / fallH, 0, 1), 1.35);
-      }
-    }
-    // световые пятна от прожекторов у основания
-    var poolCount = 12;
-    var rx = 0.075 * W, ry = 0.42 * H;
-    for (k = 0; k < poolCount; k++) {
-      var px = Math.round(info.xMin + (k + 0.5) * (info.xMax - info.xMin) / poolCount);
-      var pby = info.baseY[px];
-      var y0 = Math.max(0, Math.round(pby - ry * 1.6)), y1 = Math.min(H - 1, pby);
-      var x0 = Math.max(0, Math.round(px - rx * 1.6)), x1 = Math.min(W - 1, Math.round(px + rx * 1.6));
-      for (var yy = y0; yy <= y1; yy++) {
-        var dy = (yy - pby) / ry;
-        for (var xx = x0; xx <= x1; xx++) {
-          var ii = yy * W + xx;
-          if (m && m[ii] < 0.01) continue;
-          var dx = (xx - px) / rx;
-          var pool = Math.exp(-(dx * dx + dy * dy) * 1.6);
-          L[ii] = tryClamp(L[ii] * (0.70 + 0.62 * pool), 0, 1.25);
+        var fall = Math.pow(tryClamp(1 - h / reach, 0, 1), 1.25);
+        var tail = 0.16 * Math.pow(tryClamp(1 - h / (reach * 1.5), 0, 1), 1.2);
+        if (tail > fall) fall = tail;
+        if (fall <= 0.002) continue;
+        var hw = 7 * s + h * spread;
+        var span = Math.ceil(hw * 2.2);
+        var x0 = Math.max(0, px - span), x1 = Math.min(W - 1, px + span);
+        for (var x = x0; x <= x1; x++) {
+          var i = y * W + x;
+          if (m && m[i] < 0.01) continue;
+          var dx = (x - px) / hw;
+          var v = Math.exp(-dx * dx * 1.7) * fall;
+          // яркое ядро потока у линзы
+          if (h < H * 0.16) v += 0.28 * Math.exp(-dx * dx * 3.5) * Math.pow(1 - h / (H * 0.16), 2);
+          // соседние потоки складываются мягко — фасад освещён ровно, без провалов
+          if (v > 0.004) L[i] = 1 - (1 - L[i]) * (1 - tryClamp(v, 0, 1));
         }
       }
     }
@@ -3344,34 +3535,41 @@
     return L;
   }
 
-  function tryFieldAccent(W, H, info, m) {
+  /* акцент: узкий луч от прожектора у подножия башни/выступа вверх,
+     вдоль оси башни (на фото высокие башни наклонены перспективой) */
+  function tryFieldAccent(W, H, info, m, plan) {
     var L = new Float32Array(W * H);
     var baseY = info.baseY, tsm = info.tsm;
-    var s = W / 1920;
-    var beamH = 0.78 * H;
-    var peaks = info.peaks || [];
-    for (var ci = 0; ci < peaks.length; ci++) {
-      var px = peaks[ci];
-      var by = baseY[px];
+    var s = W / 1200;
+    var gear = plan.gear;
+    var beamH = 0.80 * H * gear.reach;
+    var spots = plan.spots;
+    for (var ci = 0; ci < spots.length; ci++) {
+      var px = spots[ci].x;
+      var by = spots[ci].y;
       if (by <= 0) by = Math.round(H * 0.9);
-      var top = Math.min(by, (tsm && tsm[px] < H) ? tsm[px] : by - beamH);
+      var aimX = spots[ci].ax != null ? spots[ci].ax : px;
+      var top = spots[ci].ay != null ? spots[ci].ay : ((tsm && tsm[px] < H) ? tsm[px] : by - beamH);
+      top = Math.min(by, top);
       var hMax = by - top;
       if (hMax < H * 0.05) hMax = beamH;
+      var slope = (aimX - px) / Math.max(1, hMax);
       var yStart = Math.max(0, Math.round(top));
       for (var y = yStart; y <= by; y++) {
         var h = by - y;
-        var halfW = 10 * s + h * 0.075;
-        var x0 = Math.max(0, Math.round(px - halfW * 2.2)), x1 = Math.min(W - 1, Math.round(px + halfW * 2.2));
+        var cx = px + slope * h;
+        var halfW = 6 * s + h * gear.spread;
+        var x0 = Math.max(0, Math.round(cx - halfW * 2.2)), x1 = Math.min(W - 1, Math.round(cx + halfW * 2.2));
         var fall = Math.pow(tryClamp(1 - h / hMax, 0, 1), 0.9) * 0.85 + 0.15 * tryClamp(1 - h / (hMax * 1.6), 0, 1);
         for (var x = x0; x <= x1; x++) {
           var i = y * W + x;
           if (m && m[i] < 0.01) continue;
-          var dx = Math.abs(x - px) / halfW;
+          var dx = Math.abs(x - cx) / halfW;
           var v = Math.exp(-dx * dx * 1.1) * fall;
           if (v > L[i]) L[i] = v;
         }
       }
-      // светильник у основания
+      // блик линзы у основания
       var r = Math.max(4, Math.round(26 * s));
       for (var dy = Math.max(0, by - r); dy <= Math.min(H - 1, by + r); dy++) {
         for (var dx2 = Math.max(0, px - r); dx2 <= Math.min(W - 1, px + r); dx2++) {
@@ -3411,6 +3609,97 @@
     }
   }
 
+  /* --- оборудование на фото: корпуса и линзы прожекторов, линейные светильники --- */
+  function tryDrawFixtures(ctx, W, H, plan, rgb, a) {
+    if (!plan) return;
+    var s = W / 1200;
+    var cr = rgb[0], cg = rgb[1], cb = rgb[2];
+    var col = function (al) { return 'rgba(' + cr + ',' + cg + ',' + cb + ',' + al + ')'; };
+    ctx.save();
+    if (plan.kind === 'contour') {
+      // линейные светильники на карнизах: светящаяся полоса в корпусе
+      ctx.lineCap = 'round';
+      for (var i = 0; i < plan.bars.length; i++) {
+        var b = plan.bars[i];
+        ctx.strokeStyle = col(0.16 + 0.22 * a);
+        ctx.lineWidth = 8 * s;
+        ctx.beginPath(); ctx.moveTo(b.x0, b.y0); ctx.lineTo(b.x1, b.y1); ctx.stroke();
+        ctx.strokeStyle = 'rgba(14,13,12,0.9)';
+        ctx.lineWidth = 4.2 * s;
+        ctx.beginPath(); ctx.moveTo(b.x0 - 1.5 * s, b.y0); ctx.lineTo(b.x1 + 1.5 * s, b.y1); ctx.stroke();
+        ctx.strokeStyle = 'rgba(255,244,228,' + (0.62 + 0.33 * a) + ')';
+        ctx.lineWidth = 2.1 * s;
+        ctx.beginPath(); ctx.moveTo(b.x0, b.y0); ctx.lineTo(b.x1, b.y1); ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+    // прожекторы у основания
+    var spots = plan.spots;
+    for (var k = 0; k < spots.length; k++) {
+      var x = spots[k].x;
+      var y = Math.min(H - 5 * s, spots[k].y + 3 * s);
+      // направление блика: у башен — вдоль оси ствола
+      var dirX = 0, dirY = -1;
+      if (spots[k].ax != null && spots[k].ay != null) {
+        var vx = spots[k].ax - x, vy = spots[k].ay - y;
+        var vl = Math.sqrt(vx * vx + vy * vy) || 1;
+        dirX = vx / vl; dirY = vy / vl;
+      }
+      var nx = -dirY, ny = dirX;
+      var bl = 46 * s, bw = 13 * s;
+      var bx0 = x + dirX * 4 * s, by0 = y - 5 * s + dirY * 4 * s;
+      // блик луча от линзы вверх (вдоль оси)
+      var grd = ctx.createLinearGradient(bx0, by0, bx0 + dirX * bl, by0 + dirY * bl);
+      grd.addColorStop(0, col(0.40 * a));
+      grd.addColorStop(1, col(0));
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.moveTo(bx0 + nx * 4.5 * s, by0 + ny * 4.5 * s);
+      ctx.lineTo(bx0 - nx * 4.5 * s, by0 - ny * 4.5 * s);
+      ctx.lineTo(bx0 - nx * bw + dirX * bl, by0 - ny * bw + dirY * bl);
+      ctx.lineTo(bx0 + nx * bw + dirX * bl, by0 + ny * bw + dirY * bl);
+      ctx.closePath();
+      ctx.fill();
+      // ореол линзы
+      var lx = x, ly = y - 6 * s;
+      var halo = ctx.createRadialGradient(lx, ly, 0, lx, ly, 20 * s);
+      halo.addColorStop(0, 'rgba(255,247,234,' + (0.80 + 0.2 * a) + ')');
+      halo.addColorStop(0.22, col(0.62 * a));
+      halo.addColorStop(1, col(0));
+      ctx.fillStyle = halo;
+      ctx.beginPath(); ctx.arc(lx, ly, 20 * s, 0, Math.PI * 2); ctx.fill();
+      // корпус прожектора на кронштейне
+      ctx.fillStyle = 'rgba(12,12,13,0.96)';
+      ctx.beginPath();
+      ctx.moveTo(x - 8.5 * s, y + 3 * s);
+      ctx.lineTo(x - 7 * s, y - 5.5 * s);
+      ctx.lineTo(x + 7 * s, y - 5.5 * s);
+      ctx.lineTo(x + 8.5 * s, y + 3 * s);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(224,122,69,0.55)';
+      ctx.lineWidth = 1 * s;
+      ctx.stroke();
+      // светящаяся линза
+      ctx.fillStyle = 'rgba(255,243,226,' + (0.72 + 0.28 * a) + ')';
+      ctx.beginPath(); ctx.ellipse(x, y - 5.2 * s, 5.2 * s, 2.1 * s, 0, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function tryUpdatePlanNote(plan, product) {
+    var el = document.querySelector('[data-try-plan]');
+    if (!el) return;
+    if (!plan || !product) { el.textContent = ''; return; }
+    var n = plan.kind === 'contour' ? plan.bars.length : plan.spots.length;
+    var where;
+    if (plan.kind === 'contour') where = 'линейные светильники по верхнему контуру здания — ' + n + ' шт.';
+    else if (plan.kind === 'accent') where = 'прожекторы у основания башен и выступов — ' + n + ' шт., лучи вверх';
+    else where = 'прожекторы у основания фасада — ' + n + ' шт., поток вверх';
+    el.innerHTML = '<b>На фото:</b> ' + esc(product.name) + ' — ' + esc(where) + (/[.!?]$/.test(where) ? '' : '.');
+  }
+
   function tryRender() {
     var canvas = tryState.canvas;
     if (!canvas || !canvas.getContext || !tryState.base) return;
@@ -3420,26 +3709,32 @@
     ctx.globalCompositeOperation = 'source-over';
     ctx.globalAlpha = 1;
     ctx.drawImage(tryState.base, 0, 0);
+    var info = tryState.maskInfo || tryFullInfo(W, H);
+    var product = tryCurrentProduct();
+    var plan = tryPlanFixtures(info, tryState.type, product);
+    tryState.plan = plan;
+    tryUpdatePlanNote(plan, product);
     if (!tryState.on) return;
     var t = TRY_TEMPS[tryState.temp] || TRY_TEMPS[0];
     var a = tryClamp(tryState.bright / 100, 0.2, 1);
-    var info = tryState.maskInfo || tryFullInfo(W, H);
     var m = info.m || null;
     var frame = ctx.getImageData(0, 0, W, H);
     if (tryState.type === 'contour') {
       tryComposite(frame, W, H, tryFieldContour(W, H, info), m, t.rgb, a, 1.0);
-    } else if (tryState.type === 'accent') {
-      tryComposite(frame, W, H, tryFieldAccent(W, H, info, m), m, t.rgb, a, 1.1);
+    } else if (plan.kind === 'accent') {
+      tryComposite(frame, W, H, tryFieldAccent(W, H, info, m, plan), m, t.rgb, a, 1.1);
     } else {
-      tryComposite(frame, W, H, tryFieldFlood(W, H, info, m), m, t.rgb, a, 0.9);
+      tryComposite(frame, W, H, tryFieldFlood(W, H, info, m, plan), m, t.rgb, a, 0.9);
     }
     ctx.putImageData(frame, 0, 0);
+    tryDrawFixtures(ctx, W, H, plan, t.rgb, a);
   }
 
   var TRY_TITLES = { flood: 'Заливная подсветка', contour: 'Контурная подсветка', accent: 'Акцентная подсветка' };
 
   function tryResultHTML(t) {
-    var products = (t.products || []).map(getProduct).filter(Boolean).map(function (p) {
+    var picked = tryCurrentProduct(t);
+    var products = (picked ? [picked] : []).map(function (p) {
       return '<a class="lt-product" href="product.html?id=' + p.id + '"><img src="' + p.image + '" alt="" width="56" height="42"><span><b>' + esc(p.name) + '</b><small>' + esc((p.shortSpecs || []).join(' · ')) + '</small></span><em class="mono">' + money(unitPrice(p)) + '</em></a>';
     }).join('');
     return '<div class="try-result__head">' +
@@ -3447,6 +3742,7 @@
         '<h2 class="h3">' + esc(TRY_TITLES[t.id] || (t.label + ' подсветка')) + '</h2>' +
         '<p>' + esc(t.tagline) + '. Норма расчёта: ' + esc(t.norm) + '.</p>' +
       '</div>' +
+      '<p class="try-result__note" data-try-plan></p>' +
       '<div class="lt-products">' + products + '</div>' +
       '<div class="calc-actions">' +
         '<a class="btn btn--primary" href="calculator.html?type=' + t.id + '">Рассчитать на свой фасад' + icon('arrowUpRight', 'btn__icon') + '</a>' +
@@ -3715,6 +4011,32 @@
       return '<label class="radio-card"><input type="radio" name="tryType" value="' + t.id + '"' + (t.id === tryState.type ? ' checked' : '') + '><b>' + esc(t.label) + '</b><small>' + esc(t.tagline) + '</small></label>';
     }).join('');
 
+    var productInput = document.getElementById('tryProduct');
+    var productParam = qsParam('product');
+    if (productParam) tryState.product = productParam;
+    var syncProductHint = function () {
+      var hint = document.getElementById('tryProductHint');
+      if (!hint) return;
+      var p = tryCurrentProduct();
+      if (!p) { hint.textContent = ''; return; }
+      var gear = TRY_GEAR[p.id];
+      var where = gear && TRY_MODE_HINT[gear.mode] ? TRY_MODE_HINT[gear.mode] : '';
+      hint.textContent = where + ' ' + (p.shortSpecs || []).join(' · ') + ' · ' + money(unitPrice(p));
+    };
+    var syncProducts = function () {
+      var t = lightTypeById(tryState.type) || types[0];
+      var list = tryTypeProducts(t);
+      var cur = tryCurrentProduct(t);
+      tryState.product = cur ? cur.id : '';
+      if (productInput) {
+        productInput.innerHTML = list.map(function (p) {
+          return '<option value="' + esc(p.id) + '">' + esc(p.name) + ' — ' + esc((p.shortSpecs || []).join(' · ')) + ' · ' + money(unitPrice(p)) + '</option>';
+        }).join('');
+        if (cur) productInput.value = cur.id;
+      }
+      syncProductHint();
+    };
+
     var syncResult = function () {
       var t = lightTypeById(tryState.type) || types[0];
       if (t) resultHost.innerHTML = tryResultHTML(t);
@@ -3745,9 +4067,17 @@
     typesHost.addEventListener('change', function (e) {
       if (e.target && e.target.name === 'tryType') {
         tryState.type = e.target.value;
+        tryState.product = '';
+        syncProducts();
         syncResult();
         tryRender();
       }
+    });
+    if (productInput) productInput.addEventListener('change', function () {
+      tryState.product = productInput.value;
+      syncProductHint();
+      syncResult();
+      tryRender();
     });
 
     var toggle = document.querySelector('[data-try-toggle]');
@@ -3782,6 +4112,7 @@
 
     syncTempHint();
     syncToggle();
+    syncProducts();
     syncResult();
     var photoParam = qsParam('photo');
     if (photoParam && /^assets\/[A-Za-z0-9_\-./]+\.(jpe?g|png|webp)$/i.test(photoParam) && photoParam.indexOf('..') < 0) {
