@@ -281,9 +281,9 @@
   function logoSvg(cls) {
     return '<svg class="' + (cls || '') + '" viewBox="0 0 64 64" aria-hidden="true">' +
       '<path d="M9 6h17v52H9z" fill="#F4F0E8"/>' +
-      '<path d="M26 6c14.9 0 27 11.6 27 26S40.9 58 26 58V46.5c8.8 0 15.5-6.4 15.5-14.5S34.8 17.5 26 17.5V6z" fill="#FFB03A"/>' +
-      '<circle cx="28.5" cy="32" r="9.5" fill="none" stroke="#FFB03A" stroke-width="1.6"/>' +
-      '<circle cx="28.5" cy="32" r="4.2" fill="#FFB03A"/>' +
+      '<path d="M26 6c14.9 0 27 11.6 27 26S40.9 58 26 58V46.5c8.8 0 15.5-6.4 15.5-14.5S34.8 17.5 26 17.5V6z" fill="#E07A45"/>' +
+      '<circle cx="28.5" cy="32" r="9.5" fill="none" stroke="#E07A45" stroke-width="1.6"/>' +
+      '<circle cx="28.5" cy="32" r="4.2" fill="#E07A45"/>' +
       '</svg>';
   }
 
@@ -2796,9 +2796,9 @@
   function facadeSvg() {
     return '<svg class="lt-svg" data-active="' + lightTypeState.active + '" viewBox="0 0 640 420" role="img" aria-label="Схема фасада здания: заливка, контур и акцент">' +
       '<defs>' +
-        '<linearGradient id="ltFloodGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffb03a" stop-opacity=".85"/><stop offset=".5" stop-color="#ffb03a" stop-opacity=".32"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></linearGradient>' +
-        '<linearGradient id="ltBeamGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#ffd18a" stop-opacity=".95"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></linearGradient>' +
-        '<radialGradient id="ltGlowGrad"><stop offset="0" stop-color="#fff3d6" stop-opacity="1"/><stop offset=".35" stop-color="#ffb03a" stop-opacity=".7"/><stop offset="1" stop-color="#ffb03a" stop-opacity="0"/></radialGradient>' +
+        '<linearGradient id="ltFloodGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#e07a45" stop-opacity=".85"/><stop offset=".5" stop-color="#e07a45" stop-opacity=".32"/><stop offset="1" stop-color="#e07a45" stop-opacity="0"/></linearGradient>' +
+        '<linearGradient id="ltBeamGrad" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#f4a87d" stop-opacity=".95"/><stop offset="1" stop-color="#e07a45" stop-opacity="0"/></linearGradient>' +
+        '<radialGradient id="ltGlowGrad"><stop offset="0" stop-color="#ffe9dd" stop-opacity="1"/><stop offset=".35" stop-color="#e07a45" stop-opacity=".7"/><stop offset="1" stop-color="#e07a45" stop-opacity="0"/></radialGradient>' +
       '</defs>' +
       '<line x1="30" y1="366" x2="610" y2="366" stroke="currentColor" stroke-opacity=".35" stroke-width="1"/>' +
       '<g fill="none" stroke="currentColor" stroke-opacity=".45" stroke-width="1.3" stroke-linejoin="round">' +
@@ -2814,12 +2814,12 @@
         '<rect x="196" y="92" width="248" height="274" fill="url(#ltFloodGrad)"/>' +
         '<rect x="96" y="308" width="448" height="58" fill="url(#ltFloodGrad)"/>' +
         '<g fill="url(#ltGlowGrad)" opacity=".85"><ellipse cx="120" cy="356" rx="44" ry="12"/><ellipse cx="220" cy="356" rx="44" ry="12"/><ellipse cx="320" cy="356" rx="44" ry="12"/><ellipse cx="420" cy="356" rx="44" ry="12"/><ellipse cx="520" cy="356" rx="44" ry="12"/></g>' +
-        '<g fill="#ffe2b0"><circle cx="120" cy="362" r="3.5"/><circle cx="220" cy="362" r="3.5"/><circle cx="320" cy="362" r="3.5"/><circle cx="420" cy="362" r="3.5"/><circle cx="520" cy="362" r="3.5"/></g>' +
+        '<g fill="#ffd8c4"><circle cx="120" cy="362" r="3.5"/><circle cx="220" cy="362" r="3.5"/><circle cx="320" cy="362" r="3.5"/><circle cx="420" cy="362" r="3.5"/><circle cx="520" cy="362" r="3.5"/></g>' +
       '</g>' +
-      '<g data-layer="contour" fill="none" stroke="#ffb03a" stroke-opacity=".3" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">' +
+      '<g data-layer="contour" fill="none" stroke="#e07a45" stroke-opacity=".3" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M176 92h288M196 92v274M444 92v274M96 308h448M96 308v58M544 308v58M50 334h46M544 334h46M298 366v-80M342 366v-80"/>' +
       '</g>' +
-      '<g data-layer="contour" fill="none" stroke="#ffb03a" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
+      '<g data-layer="contour" fill="none" stroke="#e07a45" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M176 92h288M196 92v274M444 92v274M96 308h448M96 308v58M544 308v58M50 334h46M544 334h46M298 366v-80M342 366v-80"/>' +
       '</g>' +
       '<g data-layer="accent">' +
@@ -2959,7 +2959,7 @@
         '<thead><tr><th class="compare-table__corner" scope="col">Характеристика</th>' + heads + '</tr></thead>' +
         '<tbody>' + priceRow + stockRow + catRow + shortRow + specRows + '</tbody>' +
       '</table></div>' +
-      '<p class="compare-note">Строки, где товары отличаются, отмечены янтарной меткой. Кнопка «Только отличия» скрывает совпадающие характеристики. Цены указаны с НДС' + (partner ? '; для вас действует партнёрский прайс −' + partner.discount + '%' : '') + '.</p>';
+      '<p class="compare-note">Строки, где товары отличаются, отмечены медной меткой. Кнопка «Только отличия» скрывает совпадающие характеристики. Цены указаны с НДС' + (partner ? '; для вас действует партнёрский прайс −' + partner.discount + '%' : '') + '.</p>';
   }
 
   function initComparePage() {
