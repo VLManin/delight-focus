@@ -29,6 +29,7 @@
             <span>Светильники и мощность</span>
             <span>Блоки питания и кабель</span>
             <span>Ориентировочный бюджет</span>
+            <span>Окупаемость LED</span>
           </div>
         </div>
       </div>
@@ -80,6 +81,48 @@
             <div class="calc-how__item"><b>02 · Питание с запасом</b><p>Мощность светильников суммируется, к нагрузке добавляется 25% запаса. Блок P240 закрывает до 240 Вт нагрузки 24 В, блок P480 — до 480 Вт нагрузки 48 В.</p></div>
             <div class="calc-how__item"><b>03 · Управление и кабель</b><p>Одна группа — до 20 приборов, контроллер C4 управляет четырьмя группами. Кабель К10: 1,3 м на погонный метр контура и около 6 м на точечный прибор, бухтами по 10 м.</p></div>
           </div>
+        </div>
+
+        <div class="payback" id="payback">
+          <div class="payback__head">
+            <span class="eyebrow eyebrow--accent">Окупаемость LED</span>
+            <h2 class="h3">Когда новый свет <em>окупится</em></h2>
+            <p class="payback__lead">Сравните комплект из расчёта с привычными лампами — галогеном, МГЛ или ДРЛ. Потребление, экономия и срок окупаемости пересчитываются вместе с параметрами фасада.</p>
+          </div>
+          <div class="payback__grid">
+            <div class="payback__form">
+              <div class="calc-field">
+                <label class="calc-label" for="pbOld">Какой свет меняем</label>
+                <select class="select" id="pbOld">
+                  <option value="200">Лампы накаливания — 200 Вт</option>
+                  <option value="150" selected>Галогенные прожекторы — 150 Вт</option>
+                  <option value="125">Ртутные лампы ДРЛ — 125 Вт</option>
+                  <option value="250">Металлогалогенные (МГЛ) — 250 Вт</option>
+                  <option value="100">Компактные люминесцентные — 100 Вт</option>
+                </select>
+                <p class="field__hint">Мощность одного старого светильника. Количество светильников берётся из расчёта выше.</p>
+              </div>
+              <div class="calc-field">
+                <label class="calc-label" for="pbHours">Сколько часов в сутки горит свет</label>
+                <div class="calc-area-row">
+                  <input class="input calc-area-input calc-area-input--sm" id="pbHours" type="number" inputmode="numeric" min="1" max="24" step="1" value="8">
+                  <span class="calc-area-unit">ч/сутки</span>
+                </div>
+                <input class="calc-range" id="pbHoursRange" type="range" min="1" max="24" step="1" value="8" aria-label="Часов работы в сутки, ползунок">
+                <div class="calc-range-scale mono"><span>1 ч</span><span>8 ч</span><span>16 ч</span><span>24 ч</span></div>
+              </div>
+              <div class="calc-field">
+                <label class="calc-label" for="pbTariff">Тариф на электроэнергию</label>
+                <div class="calc-area-row">
+                  <input class="input calc-area-input calc-area-input--sm" id="pbTariff" type="number" inputmode="decimal" min="0.5" max="50" step="0.1" value="6.5">
+                  <span class="calc-area-unit">₽/кВт·ч</span>
+                </div>
+                <p class="field__hint">В среднем по стране — около 6,5 ₽/кВт·ч. Укажите тариф вашего региона, чтобы цифры были точнее.</p>
+              </div>
+            </div>
+            <div class="payback__result" id="pbResult" aria-live="polite"></div>
+          </div>
+          <p class="payback__note">Ориентировочная оценка: окупаемость считается по стоимости оборудования из расчёта, без монтажа, обслуживания и роста тарифов. Мощность LED-комплекта увеличена на 10% — запас на потери в блоках питания.</p>
         </div>
       </div>
     </section>

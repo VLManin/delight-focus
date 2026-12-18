@@ -418,6 +418,7 @@
             '<div class="footer-col">' +
               '<span class="footer-col__title">Сервисы</span>' +
               '<a href="calculator.html">Калькулятор подсветки</a>' +
+              '<a href="tryon.html">Примерка подсветки на фото</a>' +
               '<a href="kits.html">Готовые комплекты</a>' +
               '<a href="compare.html">Сравнение товаров</a>' +
               '<a href="blog.html">Блог о подсветке</a>' +
@@ -982,8 +983,36 @@
     var kitsHost = document.getElementById('homeKits');
     if (kitsHost) kitsHost.innerHTML = (DF.kits || []).map(function (k) { return kitCardHTML(k, { compact: true }); }).join('');
     initLightTypes();
+    initHeroFx();
 
     bindLeadForm(document.getElementById('leadForm'), 'Заявка с главной');
+  }
+
+  /* Прицел в hero слегка следует за курсором — «наводится на фокус». */
+  function initHeroFx() {
+    var hero = document.querySelector('.hero');
+    var side = hero ? hero.querySelector('.hero__side') : null;
+    if (!hero || !side) return;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var fine = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    if (reduce || !fine) return;
+    var raf = 0, tx = 0, ty = 0;
+    var apply = function () {
+      raf = 0;
+      side.style.setProperty('--rx', tx.toFixed(1) + 'px');
+      side.style.setProperty('--ry', ty.toFixed(1) + 'px');
+    };
+    var queue = function () { if (!raf) raf = window.requestAnimationFrame(apply); };
+    hero.addEventListener('mousemove', function (e) {
+      var r = hero.getBoundingClientRect();
+      if (!r.width || !r.height) return;
+      var nx = (e.clientX - r.left) / r.width - 0.5;
+      var ny = (e.clientY - r.top) / r.height - 0.5;
+      tx = Math.max(-14, Math.min(14, nx * 28));
+      ty = Math.max(-14, Math.min(14, ny * 28));
+      queue();
+    });
+    hero.addEventListener('mouseleave', function () { tx = 0; ty = 0; queue(); });
   }
 
   /* ========================================================================
@@ -2675,6 +2704,7 @@
       '<div class="calc-actions">' +
         '<button class="btn btn--primary" type="button" data-calc-add>' + icon('cartPlus', 'btn__icon') + 'Добавить комплект в корзину</button>' +
         '<button class="btn btn--outline" type="button" data-calc-send>' + icon('chat', 'btn__icon') + 'Отправить расчёт инженеру</button>' +
+        '<button class="btn btn--outline" type="button" data-calc-pdf>' + icon('download', 'btn__icon') + 'Скачать расчёт PDF</button>' +
       '</div>' +
       '<p class="calc-note">Расчёт укрупнённый, точность ±15%: он не учитывает архитектурные детали, высоту установки и конкретные условия объекта. В стоимость не входят монтаж, проектирование и доставка. Точную спецификацию инженер подготовит после осмотра фасада или по вашим чертежам.</p>';
   }
@@ -2686,6 +2716,128 @@
       'Состав: ' + res.items.map(function (it) { return it.name + ' × ' + it.qty; }).join(', ') + '.',
       'Ориентировочный бюджет: ' + money(res.total) + '. Прошу уточнить расчёт для моего объекта.'
     ].join('\n');
+  }
+
+  /* Число с разрядами и запятой: 19710 → «19 710», 1.08 → «1,08». */
+  function fmtNum(value, decimals) {
+    var n = Number(value) || 0;
+    var parts = n.toFixed(decimals || 0).split('.');
+    parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+    return parts.join(',');
+  }
+
+  /* Окупаемость LED: комплект из расчёта против старых ламп той же численности. */
+  function paybackCalc(res, oldW, hours, tariff) {
+    var n = res ? res.fixtureCount || 0 : 0;
+    var h = Math.max(1, Math.min(24, Number(hours) || 8));
+    var t = Math.max(0.5, Math.min(50, Number(tariff) || 6.5));
+    var w = Math.max(1, Number(oldW) || 150);
+    var ledKw = res ? (res.power * 1.1) / 1000 : 0;
+    var oldKw = (n * w) / 1000;
+    var oldKwh = oldKw * h * 365;
+    var ledKwh = ledKw * h * 365;
+    var saveKwh = oldKwh - ledKwh;
+    var saveMoney = Math.max(0, saveKwh * t);
+    var invest = res ? res.total : 0;
+    return {
+      n: n, oldW: w, hours: h, tariff: t,
+      ledKw: ledKw, oldKw: oldKw, oldKwh: oldKwh, ledKwh: ledKwh,
+      saveKwh: saveKwh, saveMoney: saveMoney, invest: invest,
+      years: saveMoney > 0 ? invest / saveMoney : 0
+    };
+  }
+
+  var paybackState = { oldW: 150, hours: 8, tariff: 6.5 };
+
+  function renderPayback(res) {
+    var host = document.getElementById('pbResult');
+    if (!host) return;
+    if (!res) { host.innerHTML = ''; return; }
+    var p = paybackCalc(res, paybackState.oldW, paybackState.hours, paybackState.tariff);
+    var maxKwh = Math.max(p.oldKwh, p.ledKwh, 1);
+    var oldPct = Math.max(2, Math.round(p.oldKwh / maxKwh * 100));
+    var ledPct = Math.max(2, Math.round(p.ledKwh / maxKwh * 100));
+    var hasSave = p.saveKwh > 0 && p.saveMoney > 0;
+    var yearsTxt = hasSave ? fmtNum(p.years, 1) : '—';
+    var tile = function (label, value, unit, main) {
+      return '<div class="calc-tile' + (main ? ' calc-tile--main' : '') + '"><span>' + esc(label) + '</span><b>' + esc(String(value)) + (unit ? ' <small>' + esc(unit) + '</small>' : '') + '</b></div>';
+    };
+    var bars = '<div class="pb-bars">' +
+      '<div class="pb-bar pb-bar--old"><div class="pb-bar__head"><span>Старый свет · ' + p.n + ' × ' + p.oldW + ' Вт</span><b>' + fmtNum(p.oldKwh, 0) + ' кВт·ч/год</b></div><div class="pb-bar__track"><div class="pb-bar__fill" style="width:' + oldPct + '%"></div></div></div>' +
+      '<div class="pb-bar pb-bar--led"><div class="pb-bar__head"><span>LED-комплект из расчёта</span><b>' + fmtNum(p.ledKwh, 0) + ' кВт·ч/год</b></div><div class="pb-bar__track"><div class="pb-bar__fill" style="width:' + ledPct + '%"></div></div></div>' +
+      '</div>';
+    host.innerHTML = '<div class="calc-result__head">' +
+        '<span class="eyebrow eyebrow--accent">Расчёт окупаемости</span>' +
+        '<h3 class="h3">Экономия против старого света</h3>' +
+        '<p>Комплект из расчёта: <b>' + p.n + ' шт. · ' + fmtNum(p.ledKw, 2) + ' кВт</b> · старые светильники: <b>' + p.n + ' × ' + p.oldW + ' Вт = ' + fmtNum(p.oldKw, 2) + ' кВт</b> · режим <b>' + p.hours + ' ч/сутки</b></p>' +
+      '</div>' +
+      bars +
+      '<div class="calc-tiles">' +
+        tile('Потребление старого света', fmtNum(p.oldKwh, 0), 'кВт·ч/год') +
+        tile('Потребление LED', fmtNum(p.ledKwh, 0), 'кВт·ч/год') +
+        tile('Экономия в год', money(p.saveMoney), '') +
+        tile('Окупаемость по стоимости оборудования', yearsTxt, hasSave ? 'года' : 'экономии нет', true) +
+      '</div>' +
+      (hasSave ? '' : '<p class="calc-note">При таком сравнении LED-комплект не экономит энергию: выберите более мощный старый светильник — например, галоген или МГЛ 150–250 Вт.</p>');
+  }
+
+  function initPayback() {
+    var oldSel = document.getElementById('pbOld');
+    var hoursInput = document.getElementById('pbHours');
+    var hoursRange = document.getElementById('pbHoursRange');
+    var tariffInput = document.getElementById('pbTariff');
+    if (!oldSel) return;
+    var refresh = function () { renderPayback(calcUI.last); };
+    oldSel.addEventListener('change', function () {
+      paybackState.oldW = parseInt(oldSel.value, 10) || 150;
+      refresh();
+    });
+    var setHours = function (value, fromRange) {
+      var n = parseInt(value, 10);
+      if (isNaN(n)) return;
+      n = Math.max(1, Math.min(24, n));
+      paybackState.hours = n;
+      if (hoursRange) hoursRange.value = n;
+      if (hoursInput && !fromRange) hoursInput.value = n;
+      refresh();
+    };
+    if (hoursRange) hoursRange.addEventListener('input', function () { setHours(hoursRange.value, true); if (hoursInput) hoursInput.value = paybackState.hours; });
+    if (hoursInput) {
+      hoursInput.addEventListener('input', function () { setHours(hoursInput.value, false); });
+      hoursInput.addEventListener('change', function () { hoursInput.value = paybackState.hours; });
+    }
+    if (tariffInput) {
+      var setTariff = function (commit) {
+        var v = parseFloat(String(tariffInput.value).replace(',', '.'));
+        if (isNaN(v)) return;
+        paybackState.tariff = Math.max(0.5, Math.min(50, v));
+        if (commit) tariffInput.value = String(paybackState.tariff).replace('.', ',');
+        refresh();
+      };
+      tariffInput.addEventListener('input', function () { setTariff(false); });
+      tariffInput.addEventListener('change', function () { setTariff(true); });
+    }
+  }
+
+  function calcPdfUrl() {
+    var res = calcUI.last;
+    if (!res) return '';
+    var params = new URLSearchParams();
+    params.set('calc', '1');
+    params.set('area', String(res.area));
+    params.set('facade', res.facade.id);
+    params.set('type', res.type.id);
+    params.set('old', String(paybackState.oldW));
+    params.set('hours', String(paybackState.hours));
+    params.set('tariff', String(paybackState.tariff));
+    params.set('print', '1');
+    return 'offer.html?' + params.toString();
+  }
+
+  function openCalcPdf() {
+    var url = calcPdfUrl();
+    if (!url) return;
+    window.location.href = url;
   }
 
   function addCalcToCart() {
@@ -2742,6 +2894,7 @@
     var recalc = function () {
       calcUI.last = calcLighting(calcState.area, calcState.facade, calcState.type);
       resultHost.innerHTML = calcResultHTML(calcUI.last);
+      renderPayback(calcUI.last);
     };
     var setArea = function (value) {
       var n = parseInt(value, 10);
@@ -2781,6 +2934,7 @@
       }
     });
     bindLeadForm(document.getElementById('calcLeadForm'), 'Калькулятор подсветки');
+    initPayback();
   }
 
   /* ========================================================================
@@ -2852,6 +3006,7 @@
         '</div>' +
         '<div class="lt-panel__actions">' +
           '<a class="btn btn--primary btn--sm" href="calculator.html?type=' + t.id + '">Рассчитать на свой фасад ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+          '<a class="btn btn--outline btn--sm" href="tryon.html?type=' + t.id + '">Примерить на фото</a>' +
           '<a class="btn btn--outline btn--sm" href="catalog.html">Оборудование в каталоге</a>' +
         '</div>' +
       '</div>';
@@ -2885,6 +3040,262 @@
     var host = document.getElementById('lightTypes');
     if (!host) return;
     host.innerHTML = lightTypesHTML();
+  }
+
+  /* ========================================================================
+     Примерка подсветки на фото фасада
+     ======================================================================== */
+
+  var TRY_DEMO = {
+    src: 'assets/img/projects/before/mechet-magas.jpg',
+    label: 'Пример: соборная мечеть «Магас»'
+  };
+  var TRY_TEMPS = [
+    { k: 2700, rgb: [255, 176, 107], hint: '2700K — тёплый белый: исторические здания, камень, дерево, классическая архитектура.' },
+    { k: 3000, rgb: [255, 205, 150], hint: '3000K — тёплый нейтральный: универсальный свет для жилых и общественных зданий.' },
+    { k: 4000, rgb: [255, 236, 214], hint: '4000K — нейтральный белый: стекло, бетон, металл, современные бизнес-центры.' }
+  ];
+  var tryState = { type: 'flood', temp: 0, bright: 70, on: true, img: null, canvas: null };
+
+  function tryRGBA(rgb, a) {
+    return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
+  }
+
+  function tryDrawCover(ctx, img, W, H) {
+    var iw = img.naturalWidth || img.width || 1;
+    var ih = img.naturalHeight || img.height || 1;
+    var s = Math.max(W / iw, H / ih);
+    var dw = iw * s, dh = ih * s;
+    ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+  }
+
+  function tryDrawFlood(ctx, W, H, rgb, a) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    var g = ctx.createLinearGradient(0, H, 0, H * 0.1);
+    g.addColorStop(0, tryRGBA(rgb, 0.82 * a));
+    g.addColorStop(0.45, tryRGBA(rgb, 0.4 * a));
+    g.addColorStop(1, tryRGBA(rgb, 0));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    for (var i = 0; i < 5; i++) {
+      var cx = W * (0.12 + i * 0.19), cy = H, r = W * 0.2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1, 0.5);
+      var rg = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      rg.addColorStop(0, tryRGBA(rgb, 0.75 * a));
+      rg.addColorStop(0.4, tryRGBA(rgb, 0.28 * a));
+      rg.addColorStop(1, tryRGBA(rgb, 0));
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  function tryDrawContour(ctx, W, H, rgb, a) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    var left = W * 0.1, right = W * 0.9, top = H * 0.14, bottom = H * 0.98;
+    var trace = function () {
+      ctx.beginPath();
+      ctx.moveTo(left, bottom); ctx.lineTo(left, top); ctx.lineTo(right, top); ctx.lineTo(right, bottom);
+    };
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.shadowColor = tryRGBA(rgb, 0.9 * a);
+    ctx.shadowBlur = 48;
+    ctx.strokeStyle = tryRGBA(rgb, 0.32 * a);
+    ctx.lineWidth = 16;
+    trace(); ctx.stroke();
+    ctx.shadowBlur = 16;
+    ctx.strokeStyle = tryRGBA(rgb, 0.95 * a);
+    ctx.lineWidth = 5;
+    trace(); ctx.stroke();
+    ctx.restore();
+  }
+
+  function tryDrawAccent(ctx, W, H, rgb, a) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+    [0.18, 0.34, 0.5, 0.66, 0.82].forEach(function (fx) {
+      var cx = W * fx, base = H * 0.98, beamW = W * 0.085, beamH = H * 0.8;
+      ctx.save();
+      ctx.translate(cx, base);
+      ctx.scale(1, beamH / beamW);
+      var rg = ctx.createRadialGradient(0, 0, 0, 0, 0, beamW);
+      rg.addColorStop(0, tryRGBA(rgb, 0.85 * a));
+      rg.addColorStop(0.35, tryRGBA(rgb, 0.4 * a));
+      rg.addColorStop(1, tryRGBA(rgb, 0));
+      ctx.fillStyle = rg;
+      ctx.beginPath(); ctx.arc(0, 0, beamW, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+      var dot = ctx.createRadialGradient(cx, base, 0, cx, base, W * 0.03);
+      dot.addColorStop(0, tryRGBA([255, 252, 244], 0.95 * a));
+      dot.addColorStop(1, tryRGBA(rgb, 0));
+      ctx.fillStyle = dot;
+      ctx.beginPath(); ctx.arc(cx, base, W * 0.03, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.restore();
+  }
+
+  function tryRender() {
+    var canvas = tryState.canvas;
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    var W = canvas.width, H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    if (!tryState.img) return;
+    tryDrawCover(ctx, tryState.img, W, H);
+    if (!tryState.on) return;
+    var t = TRY_TEMPS[tryState.temp] || TRY_TEMPS[0];
+    var a = Math.max(0.2, Math.min(1, tryState.bright / 100));
+    if (tryState.type === 'contour') tryDrawContour(ctx, W, H, t.rgb, a);
+    else if (tryState.type === 'accent') tryDrawAccent(ctx, W, H, t.rgb, a);
+    else tryDrawFlood(ctx, W, H, t.rgb, a);
+  }
+
+  var TRY_TITLES = { flood: 'Заливная подсветка', contour: 'Контурная подсветка', accent: 'Акцентная подсветка' };
+
+  function tryResultHTML(t) {
+    var products = (t.products || []).map(getProduct).filter(Boolean).map(function (p) {
+      return '<a class="lt-product" href="product.html?id=' + p.id + '"><img src="' + p.image + '" alt="" width="56" height="42"><span><b>' + esc(p.name) + '</b><small>' + esc((p.shortSpecs || []).join(' · ')) + '</small></span><em class="mono">' + money(unitPrice(p)) + '</em></a>';
+    }).join('');
+    return '<div class="try-result__head">' +
+        '<span class="eyebrow eyebrow--accent">Ориентировочный комплект</span>' +
+        '<h2 class="h3">' + esc(TRY_TITLES[t.id] || (t.label + ' подсветка')) + '</h2>' +
+        '<p>' + esc(t.tagline) + '. Норма расчёта: ' + esc(t.norm) + '.</p>' +
+      '</div>' +
+      '<div class="lt-products">' + products + '</div>' +
+      '<div class="calc-actions">' +
+        '<a class="btn btn--primary" href="calculator.html?type=' + t.id + '">Рассчитать на свой фасад' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+        '<a class="btn btn--outline" href="contacts.html">Обсудить с инженером</a>' +
+      '</div>';
+  }
+
+  function trySetStatus(text) {
+    var el = document.getElementById('tryStatus');
+    if (el) el.textContent = text;
+  }
+
+  function trySetError(text) {
+    var el = document.getElementById('tryError');
+    if (!el) return;
+    el.textContent = text || '';
+    el.style.display = text ? 'block' : 'none';
+  }
+
+  function tryLoadFile(file) {
+    if (!file) return;
+    if (!/^image\//.test(file.type || '')) { trySetError('Это не изображение. Выберите файл JPG или PNG.'); return; }
+    if (file.size > 25 * 1024 * 1024) { trySetError('Файл больше 25 МБ — уменьшите фото и попробуйте снова.'); return; }
+    trySetError('');
+    var reader = new FileReader();
+    reader.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        tryState.img = img;
+        trySetStatus('Ваше фото: ' + (file.name.length > 34 ? file.name.slice(0, 31) + '…' : file.name));
+        tryRender();
+      };
+      img.onerror = function () { trySetError('Не удалось открыть файл. Попробуйте JPG или PNG.'); };
+      img.src = reader.result;
+    };
+    reader.onerror = function () { trySetError('Не удалось прочитать файл. Попробуйте ещё раз.'); };
+    reader.readAsDataURL(file);
+  }
+
+  function tryLoadDemo() {
+    trySetError('');
+    var img = new Image();
+    img.onload = function () { tryState.img = img; trySetStatus(TRY_DEMO.label); tryRender(); };
+    img.src = TRY_DEMO.src;
+  }
+
+  function initTryonPage() {
+    var canvas = document.getElementById('tryCanvas');
+    var typesHost = document.getElementById('tryTypes');
+    var resultHost = document.getElementById('tryResult');
+    if (!canvas || !typesHost || !resultHost) return;
+    tryState.canvas = canvas;
+    var typeParam = qsParam('type');
+    if (typeParam && lightTypeById(typeParam)) tryState.type = typeParam;
+
+    var types = (DF.lightTypes || []).slice(0, 3);
+    typesHost.innerHTML = types.map(function (t) {
+      return '<label class="radio-card"><input type="radio" name="tryType" value="' + t.id + '"' + (t.id === tryState.type ? ' checked' : '') + '><b>' + esc(t.label) + '</b><small>' + esc(t.tagline) + '</small></label>';
+    }).join('');
+
+    var syncResult = function () {
+      var t = lightTypeById(tryState.type) || types[0];
+      if (t) resultHost.innerHTML = tryResultHTML(t);
+    };
+    var syncTempHint = function () {
+      var hint = document.getElementById('tryTempHint');
+      if (hint) hint.textContent = (TRY_TEMPS[tryState.temp] || TRY_TEMPS[0]).hint;
+    };
+    var syncToggle = function () {
+      var btn = document.querySelector('[data-try-toggle]');
+      if (!btn) return;
+      btn.setAttribute('aria-pressed', tryState.on ? 'true' : 'false');
+      btn.textContent = tryState.on ? 'Свет включён' : 'Свет выключен';
+      btn.classList.toggle('is-active', tryState.on);
+    };
+
+    var tempInput = document.getElementById('tryTemp');
+    var brightInput = document.getElementById('tryBright');
+    if (tempInput) tempInput.addEventListener('input', function () {
+      tryState.temp = Math.max(0, Math.min(2, parseInt(tempInput.value, 10) || 0));
+      syncTempHint();
+      tryRender();
+    });
+    if (brightInput) brightInput.addEventListener('input', function () {
+      tryState.bright = Math.max(20, Math.min(100, parseInt(brightInput.value, 10) || 70));
+      tryRender();
+    });
+    typesHost.addEventListener('change', function (e) {
+      if (e.target && e.target.name === 'tryType') {
+        tryState.type = e.target.value;
+        syncResult();
+        tryRender();
+      }
+    });
+
+    var toggle = document.querySelector('[data-try-toggle]');
+    if (toggle) toggle.addEventListener('click', function () {
+      tryState.on = !tryState.on;
+      syncToggle();
+      tryRender();
+    });
+    var demoBtn = document.querySelector('[data-try-demo]');
+    if (demoBtn) demoBtn.addEventListener('click', function () {
+      var input = document.getElementById('tryPhoto');
+      if (input) input.value = '';
+      tryLoadDemo();
+    });
+
+    var photoInput = document.getElementById('tryPhoto');
+    if (photoInput) photoInput.addEventListener('change', function () {
+      if (photoInput.files && photoInput.files[0]) tryLoadFile(photoInput.files[0]);
+    });
+
+    var wrap = document.getElementById('tryCanvasWrap');
+    if (wrap) {
+      var over = function (on) { wrap.classList.toggle('is-dragover', on); };
+      wrap.addEventListener('dragover', function (e) { e.preventDefault(); over(true); });
+      wrap.addEventListener('dragleave', function () { over(false); });
+      wrap.addEventListener('drop', function (e) {
+        e.preventDefault(); over(false);
+        var f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+        if (f) tryLoadFile(f);
+      });
+    }
+
+    syncTempHint();
+    syncToggle();
+    syncResult();
+    tryLoadDemo();
   }
 
   /* ========================================================================
@@ -3232,9 +3643,99 @@
     '</div>';
   }
 
+  /* Предварительный расчёт подсветки из калькулятора (offer.html?calc=1&…). */
+  function offerFromCalc() {
+    var area = parseInt(qsParam('area'), 10) || 600;
+    var facade = qsParam('facade') || 'residential';
+    var type = qsParam('type') || 'contour';
+    var res = calcLighting(area, facade, type);
+    var oldW = parseInt(qsParam('old'), 10);
+    var hours = parseFloat(qsParam('hours')) || 8;
+    var tariff = parseFloat(qsParam('tariff')) || 6.5;
+    return { res: res, payback: oldW > 0 ? paybackCalc(res, oldW, hours, tariff) : null, createdAt: new Date().toISOString() };
+  }
+
+  function calcOfferHTML(c) {
+    var res = c.res;
+    var dateStr = formatDateLong(c.createdAt);
+    var rows = res.items.map(function (it, i) {
+      var sub = [it.spec, it.note].filter(Boolean).join(' · ');
+      return '<tr><td class="num">' + (i + 1) + '</td><td><b>' + esc(it.name) + '</b>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</td><td class="num">' + it.qty + ' шт.</td><td class="num">' + money(it.unit) + '</td><td class="num">' + money(it.sum) + '</td></tr>';
+    }).join('');
+    var vat = Math.round(res.total * 20 / 120);
+    var facts = [
+      ['Площадь фасада', fmtNum(res.area, 0) + ' м²'],
+      ['Тип здания', res.facade.label],
+      ['Приём освещения', res.type.label],
+      ['Коэффициент сложности', fmtNum(res.coef, 2)],
+      ['Светильников', res.fixtureCount + ' шт.'],
+      ['Суммарная мощность', fmtNum(res.power, 0) + ' Вт'],
+      ['Блоков питания', res.psuCount + ' шт.'],
+      ['Контроллеров DMX', res.controllerCount + ' шт.'],
+      ['Кабеля К10', res.coils + ' ' + plural(res.coils, ['бухта', 'бухты', 'бухт'])],
+      ['Ориентировочный бюджет', money(res.total)]
+    ];
+    var factsHTML = facts.map(function (f) { return '<div class="doc-fact"><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>'; }).join('');
+    var pbHTML = '';
+    if (c.payback) {
+      var p = c.payback;
+      var hasSave = p.saveKwh > 0 && p.saveMoney > 0;
+      var yearsTxt = hasSave ? fmtNum(p.years, 1) + ' года' : '—';
+      pbHTML = '<h2 class="doc-subtitle">Окупаемость перехода на LED</h2>' +
+        '<div class="doc-facts doc-facts--three">' +
+          '<div class="doc-fact"><span>Старый свет</span><b>' + p.n + ' × ' + p.oldW + ' Вт = ' + fmtNum(p.oldKw, 2) + ' кВт</b></div>' +
+          '<div class="doc-fact"><span>LED-комплект из расчёта</span><b>' + fmtNum(p.ledKw, 2) + ' кВт</b></div>' +
+          '<div class="doc-fact"><span>Режим и тариф</span><b>' + p.hours + ' ч/сутки · ' + fmtNum(p.tariff, 1) + ' ₽/кВт·ч</b></div>' +
+        '</div>' +
+        '<div class="doc-totals">' +
+          '<div class="doc-total-row"><span>Потребление старого света</span><b>' + fmtNum(p.oldKwh, 0) + ' кВт·ч/год</b></div>' +
+          '<div class="doc-total-row"><span>Потребление LED-комплекта</span><b>' + fmtNum(p.ledKwh, 0) + ' кВт·ч/год</b></div>' +
+          '<div class="doc-total-row"><span>Экономия электроэнергии</span><b>' + fmtNum(Math.max(0, p.saveKwh), 0) + ' кВт·ч/год</b></div>' +
+          '<div class="doc-total-row doc-total-row--grand"><span>Экономия в год · окупаемость</span><b>' + money(p.saveMoney) + ' · ' + esc(yearsTxt) + '</b></div>' +
+        '</div>' +
+        '<p class="doc-intro">Оценка ориентировочная: окупаемость рассчитана по стоимости оборудования из расчёта, без монтажа, обслуживания и роста тарифов; мощность LED-комплекта увеличена на 10% — запас на потери в блоках питания.</p>';
+    }
+    return '<div class="doc-page">' +
+      '<div class="doc-toolbar">' +
+        '<a class="btn btn--ghost btn--sm" href="calculator.html">← Вернуться в калькулятор</a>' +
+        '<span class="doc-toolbar__spacer"></span>' +
+        '<button class="btn btn--primary btn--sm" type="button" data-print>' + icon('printer', 'btn__icon') + 'Скачать PDF</button>' +
+      '</div>' +
+      '<article class="doc-paper">' +
+        '<header class="doc-head">' + docCompanyHTML() + '<div class="doc-head__contacts">' + docContactsLine() + '</div></header>' +
+        '<div class="doc-title-row"><h1 class="doc-title">Предварительный расчёт подсветки фасада</h1><span class="doc-date">' + esc(dateStr) + '</span></div>' +
+        '<p class="doc-intro">Delight Focus подготовил предварительный расчёт архитектурной подсветки по параметрам, указанным в онлайн-калькуляторе. Расчёт укрупнённый (точность ±15%) и служит для оценки состава комплекта и бюджета; точную спецификацию инженер подготовит после осмотра фасада или по вашим чертежам.</p>' +
+        '<div class="doc-facts">' + factsHTML + '</div>' +
+        '<table class="doc-table"><thead><tr><th class="num">№</th><th>Позиция</th><th class="num">Кол-во</th><th class="num">Цена, ₽</th><th class="num">Сумма, ₽</th></tr></thead><tbody>' + rows + '</tbody></table>' +
+        '<div class="doc-totals">' +
+          '<div class="doc-total-row doc-total-row--grand"><span>Итого по комплекту, с НДС 20%</span><b>' + money(res.total) + '</b></div>' +
+          '<div class="doc-total-row doc-total-row--small"><span>В том числе НДС 20%</span><b>' + money(vat) + '</b></div>' +
+        '</div>' +
+        pbHTML +
+        '<div class="doc-terms"><h3>Условия и допущения</h3><ul>' +
+          '<li>Расчёт укрупнённый: не учитывает архитектурные детали, высоту установки и конкретные условия объекта.</li>' +
+          '<li>В стоимость не входят монтаж, проектирование и доставка.</li>' +
+          '<li>Цены указаны в рублях и включают НДС 20%; предварительная оценка действительна 14 календарных дней.</li>' +
+          '<li>Гарантия: светильники — до 5 лет, блоки питания и контроллеры — 3 года.</li>' +
+        '</ul></div>' +
+        '<footer class="doc-foot">' +
+          '<div class="doc-sign"><span>Менеджер Delight Focus</span><i></i><small>подпись</small></div>' +
+          '<div class="doc-foot__contacts"><b>' + esc(DF.brand.phone) + '</b><span>' + esc(DF.brand.email) + ' · ' + esc(DF.brand.telegramLabel) + '</span><span>' + esc(DF.brand.address) + '</span></div>' +
+        '</footer>' +
+        '<p class="doc-demo">Демонстрационный документ прототипа. Формируется в браузере и сохраняется в PDF через диалог печати. Не является публичной офертой.</p>' +
+      '</article>' +
+    '</div>';
+  }
+
   function initOfferPage() {
     var root = document.getElementById('offerRoot');
     if (!root) return;
+    if (qsParam('calc') === '1') {
+      document.title = 'Предварительный расчёт подсветки — Delight Focus';
+      root.innerHTML = calcOfferHTML(offerFromCalc());
+      if (qsParam('print') === '1') window.setTimeout(function () { window.print(); }, 700);
+      return;
+    }
     var offer = null;
     var orderParam = qsParam('order');
     if (orderParam) {
@@ -3625,6 +4126,9 @@
     t = e.target.closest('[data-calc-send]');
     if (t) { sendCalcToForm(); return; }
 
+    t = e.target.closest('[data-calc-pdf]');
+    if (t) { openCalcPdf(); return; }
+
     t = e.target.closest('[data-light-type]');
     if (t) { setLightType(t.getAttribute('data-light-type')); return; }
 
@@ -3740,6 +4244,7 @@
     else if (PAGE === 'blog') initBlogPage();
     else if (PAGE === 'article') initArticlePage();
     else if (PAGE === 'warranty') initWarrantyPage();
+    else if (PAGE === 'tryon') initTryonPage();
 
     initReveal(document);
   }
