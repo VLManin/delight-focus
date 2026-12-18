@@ -3047,113 +3047,393 @@
      ======================================================================== */
 
   var TRY_DEMO = {
-    src: 'assets/img/projects/before/mechet-magas.jpg',
-    label: 'Пример: соборная мечеть «Магас»'
+    src: 'assets/img/tryon/mechet-magas-evening.jpg',
+    mask: 'assets/img/tryon/mechet-magas-mask.png',
+    label: 'Пример: соборная мечеть «Магас» · вечер'
   };
   var TRY_TEMPS = [
     { k: 2700, rgb: [255, 176, 107], hint: '2700K — тёплый белый: исторические здания, камень, дерево, классическая архитектура.' },
     { k: 3000, rgb: [255, 205, 150], hint: '3000K — тёплый нейтральный: универсальный свет для жилых и общественных зданий.' },
     { k: 4000, rgb: [255, 236, 214], hint: '4000K — нейтральный белый: стекло, бетон, металл, современные бизнес-центры.' }
   ];
-  var tryState = { type: 'flood', temp: 0, bright: 70, on: true, img: null, canvas: null };
+  var TRY_W = 1200, TRY_H = 750;
+  var TRY_MODEL_URL = 'assets/models/u2netp.onnx';
+  var TRY_ORT_URL = 'assets/models/ort/ort.wasm.min.js';
+  var TRY_ORT_PATH = 'assets/models/ort/';
+  var tryState = {
+    type: 'flood', temp: 0, bright: 70, on: true,
+    canvas: null, base: null, mask: null, maskInfo: null, edges: null,
+    token: 0, session: null, sessionPromise: null, ortPromise: null
+  };
 
-  function tryRGBA(rgb, a) {
-    return 'rgba(' + rgb[0] + ',' + rgb[1] + ',' + rgb[2] + ',' + Math.max(0, Math.min(1, a)).toFixed(3) + ')';
+  function tryCanvas(w, h) {
+    var c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    return c;
+  }
+
+  function tryCoverRect(iw, ih, W, H) {
+    var s = Math.max(W / iw, H / ih);
+    var dw = iw * s, dh = ih * s;
+    return { x: (W - dw) / 2, y: (H - dh) / 2, w: dw, h: dh };
   }
 
   function tryDrawCover(ctx, img, W, H) {
     var iw = img.naturalWidth || img.width || 1;
     var ih = img.naturalHeight || img.height || 1;
-    var s = Math.max(W / iw, H / ih);
-    var dw = iw * s, dh = ih * s;
-    ctx.drawImage(img, (W - dw) / 2, (H - dh) / 2, dw, dh);
+    var r = tryCoverRect(iw, ih, W, H);
+    ctx.drawImage(img, r.x, r.y, r.w, r.h);
   }
 
-  function tryDrawFlood(ctx, W, H, rgb, a) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    var g = ctx.createLinearGradient(0, H, 0, H * 0.1);
-    g.addColorStop(0, tryRGBA(rgb, 0.82 * a));
-    g.addColorStop(0.45, tryRGBA(rgb, 0.4 * a));
-    g.addColorStop(1, tryRGBA(rgb, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    for (var i = 0; i < 5; i++) {
-      var cx = W * (0.12 + i * 0.19), cy = H, r = W * 0.2;
-      ctx.save();
-      ctx.translate(cx, cy);
-      ctx.scale(1, 0.5);
-      var rg = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
-      rg.addColorStop(0, tryRGBA(rgb, 0.75 * a));
-      rg.addColorStop(0.4, tryRGBA(rgb, 0.28 * a));
-      rg.addColorStop(1, tryRGBA(rgb, 0));
-      ctx.fillStyle = rg;
-      ctx.beginPath(); ctx.arc(0, 0, r, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
+  function tryClamp(v, lo, hi) { return v < lo ? lo : (v > hi ? hi : v); }
+  function trySmooth(t) { t = tryClamp(t, 0, 1); return t * t * (3 - 2 * t); }
+
+  /* --- анализ маски здания: линия основания, верхний профиль, «пики» --- */
+  function tryAnalyzeMask(maskCanvas) {
+    var W = maskCanvas.width, H = maskCanvas.height;
+    var data = maskCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+    var alpha = new Uint8ClampedArray(W * H);
+    for (var i = 0; i < W * H; i++) alpha[i] = data[i * 4 + 3];
+    var baseY = new Int16Array(W), topY = new Int16Array(W);
+    var xMin = W, xMax = -1;
+    for (var x = 0; x < W; x++) {
+      var by = -1, ty = -1, y;
+      for (y = H - 1; y >= 0; y--) { if (alpha[y * W + x] > 128) { by = y; break; } }
+      for (y = 0; y < H; y++) { if (alpha[y * W + x] > 128) { ty = y; break; } }
+      baseY[x] = by; topY[x] = ty;
+      if (by >= 0) { if (x < xMin) xMin = x; if (x > xMax) xMax = x; }
     }
-    ctx.restore();
-  }
-
-  function tryDrawContour(ctx, W, H, rgb, a) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    var left = W * 0.1, right = W * 0.9, top = H * 0.14, bottom = H * 0.98;
-    var trace = function () {
-      ctx.beginPath();
-      ctx.moveTo(left, bottom); ctx.lineTo(left, top); ctx.lineTo(right, top); ctx.lineTo(right, bottom);
+    if (xMax < 0) return null;
+    var last = -1;
+    for (x = 0; x < W; x++) { if (baseY[x] >= 0) last = baseY[x]; else if (last >= 0) baseY[x] = last; }
+    last = -1;
+    for (x = W - 1; x >= 0; x--) { if (baseY[x] >= 0) last = baseY[x]; else if (last >= 0) baseY[x] = last; }
+    var fallback = Math.round(H * 0.9);
+    for (x = 0; x < W; x++) if (baseY[x] < 0) baseY[x] = fallback;
+    var m = new Float32Array(W * H);
+    for (var j = 0; j < W * H; j++) m[j] = alpha[j] / 255;
+    // сглаженный верхний профиль: min-фильтр по окну
+    var tprof = new Int32Array(W), tsm = new Int32Array(W);
+    var roofline = [];
+    for (x = 0; x < W; x++) {
+      tprof[x] = topY[x] >= 0 ? topY[x] : H;
+      if (topY[x] >= 0) roofline.push(topY[x]);
+    }
+    var hr = Math.max(8, Math.round(W * 0.021));
+    for (x = 0; x < W; x++) {
+      var mn = H;
+      for (var k = Math.max(0, x - hr); k <= Math.min(W - 1, x + hr); k++) if (tprof[k] < mn) mn = tprof[k];
+      tsm[x] = mn;
+    }
+    roofline.sort(function (p, q) { return p - q; });
+    var medianTop = roofline.length ? roofline[Math.floor(roofline.length / 2)] : H;
+    return {
+      alpha: alpha, m: m, baseY: baseY, topY: topY, tsm: tsm, tprof: tprof,
+      xMin: xMin, xMax: xMax, medianTop: medianTop,
+      peaks: tryFindPeaks(tsm, tprof, medianTop, xMin, xMax, W, H), w: W, h: H, full: false
     };
-    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-    ctx.shadowColor = tryRGBA(rgb, 0.9 * a);
-    ctx.shadowBlur = 48;
-    ctx.strokeStyle = tryRGBA(rgb, 0.32 * a);
-    ctx.lineWidth = 16;
-    trace(); ctx.stroke();
-    ctx.shadowBlur = 16;
-    ctx.strokeStyle = tryRGBA(rgb, 0.95 * a);
-    ctx.lineWidth = 5;
-    trace(); ctx.stroke();
-    ctx.restore();
   }
 
-  function tryDrawAccent(ctx, W, H, rgb, a) {
-    ctx.save();
-    ctx.globalCompositeOperation = 'screen';
-    [0.18, 0.34, 0.5, 0.66, 0.82].forEach(function (fx) {
-      var cx = W * fx, base = H * 0.98, beamW = W * 0.085, beamH = H * 0.8;
-      ctx.save();
-      ctx.translate(cx, base);
-      ctx.scale(1, beamH / beamW);
-      var rg = ctx.createRadialGradient(0, 0, 0, 0, 0, beamW);
-      rg.addColorStop(0, tryRGBA(rgb, 0.85 * a));
-      rg.addColorStop(0.35, tryRGBA(rgb, 0.4 * a));
-      rg.addColorStop(1, tryRGBA(rgb, 0));
-      ctx.fillStyle = rg;
-      ctx.beginPath(); ctx.arc(0, 0, beamW, 0, Math.PI * 2); ctx.fill();
-      ctx.restore();
-      var dot = ctx.createRadialGradient(cx, base, 0, cx, base, W * 0.03);
-      dot.addColorStop(0, tryRGBA([255, 252, 244], 0.95 * a));
-      dot.addColorStop(1, tryRGBA(rgb, 0));
-      ctx.fillStyle = dot;
-      ctx.beginPath(); ctx.arc(cx, base, W * 0.03, 0, Math.PI * 2); ctx.fill();
-    });
-    ctx.restore();
+  function tryFindPeaks(tsm, tprof, medianTop, xMin, xMax, W, H) {
+    var r = Math.max(8, Math.round(W * 0.021));
+    var win = r * 2;
+    var cand = [];
+    for (var x = 1; x < W - 1; x++) {
+      var isMin = true;
+      for (var k = Math.max(0, x - win); k <= Math.min(W - 1, x + win); k++) if (tsm[k] < tsm[x]) { isMin = false; break; }
+      if (!isMin || tsm[x - 1] === tsm[x]) continue;
+      var xe = x;
+      while (xe + 1 < W && xe - x < win && tsm[xe + 1] === tsm[x]) xe++;
+      cand.push(Math.round((x + xe) / 2));
+    }
+    var valley = Math.max(20, Math.round(W * 0.068));
+    var spacing = Math.max(24, Math.round(W * 0.047));
+    var edge = Math.max(4, Math.round(r * 0.4));
+    var chosen = [];
+    for (var i = 0; i < cand.length; i++) {
+      var cx = cand[i];
+      if (tsm[cx] > medianTop - H * 0.018) continue;
+      var lv = 0, rv = 0;
+      for (k = Math.max(0, cx - valley); k < cx - edge; k++) if (tprof[k] < H && tprof[k] > lv) lv = tprof[k];
+      for (k = cx + edge + 1; k <= Math.min(W - 1, cx + valley); k++) if (tprof[k] < H && tprof[k] > rv) rv = tprof[k];
+      if (Math.min(lv, rv) - tsm[cx] < H * 0.028) continue;
+      if (chosen.length && cx - chosen[chosen.length - 1] < spacing) {
+        if (tsm[cx] < tsm[chosen[chosen.length - 1]]) chosen[chosen.length - 1] = cx;
+      } else chosen.push(cx);
+    }
+    if (chosen.length < 3) {
+      chosen = [];
+      for (var j = 0; j < 5; j++) chosen.push(Math.round(xMin + (j + 0.5) * (xMax - xMin) / 5));
+    }
+    return chosen.slice(0, 6);
+  }
+
+  function tryFullInfo(W, H) {
+    var baseY = new Int16Array(W), topY = new Int16Array(W);
+    for (var x = 0; x < W; x++) { baseY[x] = H - 1; topY[x] = 0; }
+    var peaks = [];
+    for (var k = 0; k < 5; k++) peaks.push(Math.round((k + 0.5) * W / 5));
+    return { alpha: null, baseY: baseY, topY: topY, xMin: 0, xMax: W - 1, peaks: peaks, w: W, h: H, full: true };
+  }
+
+  /* --- вечерний вид: синие сумерки для фона, приглушённый фасад --- */
+  function tryGradeEvening(baseCanvas, maskCanvas) {
+    var W = baseCanvas.width, H = baseCanvas.height;
+    var ctx = baseCanvas.getContext('2d');
+    var img = ctx.getImageData(0, 0, W, H);
+    var d = img.data;
+    var alpha = null, baseY = null;
+    if (maskCanvas) {
+      var md = maskCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+      alpha = new Uint8ClampedArray(W * H);
+      for (var i = 0; i < W * H; i++) alpha[i] = md[i * 4 + 3];
+      baseY = new Int16Array(W);
+      for (var x = 0; x < W; x++) {
+        var by = -1;
+        for (var y = H - 1; y >= 0; y--) { if (alpha[y * W + x] > 128) { by = y; break; } }
+        baseY[x] = by;
+      }
+      var last = -1;
+      for (x = 0; x < W; x++) { if (baseY[x] >= 0) last = baseY[x]; else if (last >= 0) baseY[x] = last; }
+      last = -1;
+      for (x = W - 1; x >= 0; x--) { if (baseY[x] >= 0) last = baseY[x]; else if (last >= 0) baseY[x] = last; }
+      for (x = 0; x < W; x++) if (baseY[x] < 0) baseY[x] = Math.round(H * 0.9);
+    }
+    // если фото уже вечернее/ночное — тонируем мягче
+    var sum = 0, cnt = 0;
+    for (var yy = 0; yy < Math.floor(H * 0.6); yy += 6) {
+      for (var xx = 0; xx < W; xx += 6) {
+        var k = (yy * W + xx) * 4;
+        sum += (0.299 * d[k] + 0.587 * d[k + 1] + 0.114 * d[k + 2]) / 255;
+        cnt++;
+      }
+    }
+    var strength = (cnt && sum / cnt < 0.3) ? 0.45 : 1;
+    var glowSigma = H * 0.102;
+    var horizon = Math.round(H * 0.9);
+    for (var y2 = 0; y2 < H; y2++) {
+      for (x = 0; x < W; x++) {
+        var idx = y2 * W + x, p = idx * 4;
+        var r0 = d[p], g0 = d[p + 1], b0 = d[p + 2];
+        var m = alpha ? alpha[idx] / 255 : 0;
+        var dist = (baseY ? baseY[x] : horizon) - y2;
+        var sr = r0 * 0.20 + 6, sg = g0 * 0.27 + 8, sb = b0 * 0.42 + 14;
+        var glow = Math.exp(-(dist * dist) / (2 * glowSigma * glowSigma));
+        sr += 16 * glow; sg += 22 * glow; sb += 34 * glow;
+        var gr = r0 * 0.10 + 2, gg = g0 * 0.12 + 3, gb = b0 * 0.16 + 5;
+        var gm = trySmooth((-dist + 4) / 14);
+        var br = sr * (1 - gm) + gr * gm, bg = sg * (1 - gm) + gg * gm, bb = sb * (1 - gm) + gb * gm;
+        var er = r0 * 0.70, eg = g0 * 0.74, eb = b0 * 0.84;
+        var or = br * (1 - m) + er * m, og = bg * (1 - m) + eg * m, ob = bb * (1 - m) + eb * m;
+        d[p] = r0 + (or - r0) * strength;
+        d[p + 1] = g0 + (og - g0) * strength;
+        d[p + 2] = b0 + (ob - b0) * strength;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+
+  /* --- кромки для «контура»: силуэт из маски + внутренние рёбра фасада --- */
+  function tryBuildEdges(info, baseCanvas) {
+    var W = info.w, H = info.h, alpha = info.alpha, baseY = info.baseY;
+    var edge = new Float32Array(W * H), inner = new Float32Array(W * H);
+    var x, y, i;
+    if (alpha) {
+      for (y = 2; y < H - 2; y++) {
+        for (x = 2; x < W - 2; x++) {
+          i = y * W + x;
+          if (alpha[i] < 8 && alpha[i + 2] < 8 && alpha[i - 2] < 8 && alpha[i + 2 * W] < 8 && alpha[i - 2 * W] < 8) continue;
+          var gx = (alpha[i + 2] + 2 * alpha[i + 1] + alpha[i + W + 2]) - (alpha[i - 2] + 2 * alpha[i - 1] + alpha[i + W - 2]);
+          var gy = (alpha[i + 2 * W] + 2 * alpha[i + W] + alpha[i + 2 * W + 1]) - (alpha[i - 2 * W] + 2 * alpha[i - W] + alpha[i - 2 * W + 1]);
+          var e = tryClamp(Math.sqrt(gx * gx + gy * gy) / 255 * 0.5, 0, 1);
+          if (baseY[x] > 0 && y > baseY[x] - 10) e = 0;
+          edge[i] = e;
+        }
+      }
+    }
+    var bd = baseCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+    var lum = new Float32Array(W * H);
+    for (i = 0; i < W * H; i++) {
+      var p = i * 4;
+      lum[i] = (0.114 * bd[p + 2] + 0.587 * bd[p + 1] + 0.299 * bd[p]) / 255;
+    }
+    for (y = 3; y < H - 3; y++) {
+      for (x = 3; x < W - 3; x++) {
+        i = y * W + x;
+        if (alpha && alpha[i] < 128) continue;
+        var sx = -lum[i - W - 1] - 2 * lum[i - 1] - lum[i + W - 1] + lum[i - W + 1] + 2 * lum[i + 1] + lum[i + W + 1];
+        var sy = -lum[i - W - 1] - 2 * lum[i - W] - lum[i - W + 1] + lum[i + W - 1] + 2 * lum[i + W] + lum[i + W + 1];
+        inner[i] = trySmooth((Math.sqrt(sx * sx + sy * sy) - 0.25) / 0.5);
+      }
+    }
+    return { edge: edge, inner: inner };
+  }
+
+  /* --- световые поля: заливка, контур, акцент (только по маске здания) --- */
+  function tryBoxBlur(arr, W, H, r) {
+    var t1 = new Float32Array(W * H), t2 = new Float32Array(W * H);
+    var x, y, k, sum, cnt, xa, xb, ya, yb;
+    for (y = 0; y < H; y++) {
+      sum = 0; cnt = 0;
+      for (k = -r; k <= r; k++) { sum += arr[y * W + tryClamp(k, 0, W - 1)]; cnt++; }
+      for (x = 0; x < W; x++) {
+        t1[y * W + x] = sum / cnt;
+        xa = tryClamp(x - r, 0, W - 1); xb = tryClamp(x + r + 1, 0, W - 1);
+        sum += arr[y * W + xb] - arr[y * W + xa];
+      }
+    }
+    for (x = 0; x < W; x++) {
+      sum = 0; cnt = 0;
+      for (k = -r; k <= r; k++) { sum += t1[tryClamp(k, 0, H - 1) * W + x]; cnt++; }
+      for (y = 0; y < H; y++) {
+        t2[y * W + x] = sum / cnt;
+        ya = tryClamp(y - r, 0, H - 1); yb = tryClamp(y + r + 1, 0, H - 1);
+        sum += t1[yb * W + x] - t1[ya * W + x];
+      }
+    }
+    return t2;
+  }
+
+  function tryFieldFlood(W, H, info, m) {
+    var L = new Float32Array(W * H);
+    var fallH = 0.52 * H;
+    var x, y, i, k;
+    for (x = info.xMin; x <= info.xMax; x++) {
+      var by = info.baseY[x];
+      if (by <= 0) continue;
+      for (y = 0; y < by; y++) {
+        i = y * W + x;
+        if (m && m[i] < 0.01) continue;
+        var h = by - y;
+        L[i] = Math.pow(tryClamp(1 - h / fallH, 0, 1), 1.35);
+      }
+    }
+    // световые пятна от прожекторов у основания
+    var poolCount = 12;
+    var rx = 0.075 * W, ry = 0.42 * H;
+    for (k = 0; k < poolCount; k++) {
+      var px = Math.round(info.xMin + (k + 0.5) * (info.xMax - info.xMin) / poolCount);
+      var pby = info.baseY[px];
+      var y0 = Math.max(0, Math.round(pby - ry * 1.6)), y1 = Math.min(H - 1, pby);
+      var x0 = Math.max(0, Math.round(px - rx * 1.6)), x1 = Math.min(W - 1, Math.round(px + rx * 1.6));
+      for (var yy = y0; yy <= y1; yy++) {
+        var dy = (yy - pby) / ry;
+        for (var xx = x0; xx <= x1; xx++) {
+          var ii = yy * W + xx;
+          if (m && m[ii] < 0.01) continue;
+          var dx = (xx - px) / rx;
+          var pool = Math.exp(-(dx * dx + dy * dy) * 1.6);
+          L[ii] = tryClamp(L[ii] * (0.70 + 0.62 * pool), 0, 1.25);
+        }
+      }
+    }
+    return L;
+  }
+
+  function tryFieldContour(W, H, info) {
+    if (!tryState.edges) tryState.edges = tryBuildEdges(info, tryState.base);
+    var e = tryState.edges;
+    var s = W / 1920;
+    var glow1 = tryBoxBlur(e.edge, W, H, Math.max(1, Math.round(18 * s)));
+    var glow2 = tryBoxBlur(e.edge, W, H, Math.max(1, Math.round(6 * s)));
+    var glowIn = tryBoxBlur(e.inner, W, H, Math.max(1, Math.round(2 * s)));
+    var L = new Float32Array(W * H);
+    for (var i = 0; i < W * H; i++) {
+      L[i] = tryClamp(e.edge[i] * 0.95 + glow1[i] * 1.6 + glow2[i] * 1.1 + e.inner[i] * 0.32 + glowIn[i] * 0.18, 0, 1.2);
+    }
+    return L;
+  }
+
+  function tryFieldAccent(W, H, info, m) {
+    var L = new Float32Array(W * H);
+    var baseY = info.baseY, tsm = info.tsm;
+    var s = W / 1920;
+    var beamH = 0.78 * H;
+    var peaks = info.peaks || [];
+    for (var ci = 0; ci < peaks.length; ci++) {
+      var px = peaks[ci];
+      var by = baseY[px];
+      if (by <= 0) by = Math.round(H * 0.9);
+      var top = Math.min(by, (tsm && tsm[px] < H) ? tsm[px] : by - beamH);
+      var hMax = by - top;
+      if (hMax < H * 0.05) hMax = beamH;
+      var yStart = Math.max(0, Math.round(top));
+      for (var y = yStart; y <= by; y++) {
+        var h = by - y;
+        var halfW = 10 * s + h * 0.075;
+        var x0 = Math.max(0, Math.round(px - halfW * 2.2)), x1 = Math.min(W - 1, Math.round(px + halfW * 2.2));
+        var fall = Math.pow(tryClamp(1 - h / hMax, 0, 1), 0.9) * 0.85 + 0.15 * tryClamp(1 - h / (hMax * 1.6), 0, 1);
+        for (var x = x0; x <= x1; x++) {
+          var i = y * W + x;
+          if (m && m[i] < 0.01) continue;
+          var dx = Math.abs(x - px) / halfW;
+          var v = Math.exp(-dx * dx * 1.1) * fall;
+          if (v > L[i]) L[i] = v;
+        }
+      }
+      // светильник у основания
+      var r = Math.max(4, Math.round(26 * s));
+      for (var dy = Math.max(0, by - r); dy <= Math.min(H - 1, by + r); dy++) {
+        for (var dx2 = Math.max(0, px - r); dx2 <= Math.min(W - 1, px + r); dx2++) {
+          var ii = dy * W + dx2;
+          var dd = Math.sqrt((dx2 - px) * (dx2 - px) + (dy - by) * (dy - by)) / r;
+          var dot = Math.exp(-dd * dd * 2.5);
+          if (dot > L[ii]) L[ii] = dot;
+        }
+      }
+    }
+    return L;
+  }
+
+  function tryComposite(frame, W, H, L, m, rgb, a, glowK) {
+    var d = frame.data;
+    var C = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+    for (var i = 0; i < W * H; i++) {
+      var l = L[i];
+      if (l <= 0.001) continue;
+      var mv = m ? m[i] : 1;
+      if (mv <= 0.01) continue;
+      var lv = tryClamp(l, 0, 1.2) * a * mv;
+      var p = i * 4;
+      var er = d[p] / 255, eg = d[p + 1] / 255, eb = d[p + 2] / 255;
+      // тонировка (multiply) + свечение (screen)
+      var tint = tryClamp(lv * 1.15, 0, 1);
+      var r1 = er * (1 - tint * (1 - C[0]));
+      var g1 = eg * (1 - tint * (1 - C[1]));
+      var b1 = eb * (1 - tint * (1 - C[2]));
+      var add = lv * glowK;
+      var r2 = 1 - (1 - r1) * (1 - C[0] * add);
+      var g2 = 1 - (1 - g1) * (1 - C[1] * add);
+      var b2 = 1 - (1 - b1) * (1 - C[2] * add);
+      d[p] = tryClamp(r2, 0, 1) * 255;
+      d[p + 1] = tryClamp(g2, 0, 1) * 255;
+      d[p + 2] = tryClamp(b2, 0, 1) * 255;
+    }
   }
 
   function tryRender() {
     var canvas = tryState.canvas;
-    if (!canvas || !canvas.getContext) return;
+    if (!canvas || !canvas.getContext || !tryState.base) return;
     var ctx = canvas.getContext('2d');
     if (!ctx) return;
     var W = canvas.width, H = canvas.height;
-    ctx.clearRect(0, 0, W, H);
-    if (!tryState.img) return;
-    tryDrawCover(ctx, tryState.img, W, H);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
+    ctx.drawImage(tryState.base, 0, 0);
     if (!tryState.on) return;
     var t = TRY_TEMPS[tryState.temp] || TRY_TEMPS[0];
-    var a = Math.max(0.2, Math.min(1, tryState.bright / 100));
-    if (tryState.type === 'contour') tryDrawContour(ctx, W, H, t.rgb, a);
-    else if (tryState.type === 'accent') tryDrawAccent(ctx, W, H, t.rgb, a);
-    else tryDrawFlood(ctx, W, H, t.rgb, a);
+    var a = tryClamp(tryState.bright / 100, 0.2, 1);
+    var info = tryState.maskInfo || tryFullInfo(W, H);
+    var m = info.m || null;
+    var frame = ctx.getImageData(0, 0, W, H);
+    if (tryState.type === 'contour') {
+      tryComposite(frame, W, H, tryFieldContour(W, H, info), m, t.rgb, a, 1.0);
+    } else if (tryState.type === 'accent') {
+      tryComposite(frame, W, H, tryFieldAccent(W, H, info, m), m, t.rgb, a, 1.1);
+    } else {
+      tryComposite(frame, W, H, tryFieldFlood(W, H, info, m), m, t.rgb, a, 0.9);
+    }
+    ctx.putImageData(frame, 0, 0);
   }
 
   var TRY_TITLES = { flood: 'Заливная подсветка', contour: 'Контурная подсветка', accent: 'Акцентная подсветка' };
@@ -3186,31 +3466,239 @@
     el.style.display = text ? 'block' : 'none';
   }
 
+  /* --- определение здания на загруженном фото: U²-Net (u2netp) через ONNX Runtime Web --- */
+  function tryEnsureOrt() {
+    if (window.ort && window.ort.InferenceSession) return Promise.resolve(window.ort);
+    if (tryState.ortPromise) return tryState.ortPromise;
+    tryState.ortPromise = new Promise(function (resolve, reject) {
+      var s = document.createElement('script');
+      s.src = TRY_ORT_URL;
+      s.async = true;
+      s.onload = function () {
+        if (!window.ort || !window.ort.InferenceSession) { reject(new Error('ort')); return; }
+        try {
+          // wasm-модуль подключается через dynamic import — нужен абсолютный URL
+          window.ort.env.wasm.wasmPaths = new URL(TRY_ORT_PATH, document.baseURI).href;
+          window.ort.env.wasm.numThreads = 1;
+          window.ort.env.wasm.proxy = false;
+        } catch (e) {}
+        resolve(window.ort);
+      };
+      s.onerror = function () { reject(new Error('ort')); };
+      document.head.appendChild(s);
+    });
+    tryState.ortPromise.catch(function () { tryState.ortPromise = null; });
+    return tryState.ortPromise;
+  }
+
+  function tryEnsureSession() {
+    if (tryState.session) return Promise.resolve(tryState.session);
+    if (tryState.sessionPromise) return tryState.sessionPromise;
+    tryState.sessionPromise = tryEnsureOrt().then(function (ort) {
+      return ort.InferenceSession.create(TRY_MODEL_URL, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+    }).then(function (sess) {
+      tryState.session = sess;
+      return sess;
+    });
+    tryState.sessionPromise.catch(function () { tryState.sessionPromise = null; });
+    return tryState.sessionPromise;
+  }
+
+  function trySegment(session, baseCanvas) {
+    var ort = window.ort;
+    var S = 320, plane = S * S;
+    var small = tryCanvas(S, S);
+    var sctx = small.getContext('2d');
+    sctx.drawImage(baseCanvas, 0, 0, S, S);
+    var px = sctx.getImageData(0, 0, S, S).data;
+    var mean = [0.485, 0.456, 0.406], std = [0.229, 0.224, 0.225];
+    var data = new Float32Array(3 * plane);
+    for (var i = 0; i < plane; i++) {
+      var q = i * 4;
+      data[i] = (px[q] / 255 - mean[0]) / std[0];
+      data[plane + i] = (px[q + 1] / 255 - mean[1]) / std[1];
+      data[2 * plane + i] = (px[q + 2] / 255 - mean[2]) / std[2];
+    }
+    var inName = (session.inputNames && session.inputNames[0]) || 'input.1';
+    var outName = (session.outputNames && session.outputNames[0]) || '1959';
+    var feeds = {};
+    feeds[inName] = new ort.Tensor('float32', data, [1, 3, S, S]);
+    return session.run(feeds).then(function (results) {
+      var out = results[outName] || results[Object.keys(results)[0]];
+      var src = out.data;
+      var mn = Infinity, mx = -Infinity, k, v;
+      for (k = 0; k < plane; k++) { v = src[k]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      var span = (mx - mn) || 1;
+      var alpha = new Uint8ClampedArray(plane);
+      for (k = 0; k < plane; k++) alpha[k] = Math.round((src[k] - mn) / span * 255);
+      return alpha;
+    });
+  }
+
+  function tryBoxFilter(src, W, H, r) {
+    var integral = new Float64Array((W + 1) * (H + 1));
+    var x, y;
+    for (y = 0; y < H; y++) {
+      var row = 0;
+      for (x = 0; x < W; x++) {
+        row += src[y * W + x];
+        integral[(y + 1) * (W + 1) + x + 1] = integral[y * (W + 1) + x + 1] + row;
+      }
+    }
+    var dst = new Float32Array(W * H);
+    for (y = 0; y < H; y++) {
+      var y0 = Math.max(0, y - r), y1 = Math.min(H - 1, y + r);
+      for (x = 0; x < W; x++) {
+        var x0 = Math.max(0, x - r), x1 = Math.min(W - 1, x + r);
+        var s = integral[(y1 + 1) * (W + 1) + x1 + 1] - integral[y0 * (W + 1) + x1 + 1] - integral[(y1 + 1) * (W + 1) + x0] + integral[y0 * (W + 1) + x0];
+        dst[y * W + x] = s / ((x1 - x0 + 1) * (y1 - y0 + 1));
+      }
+    }
+    return dst;
+  }
+
+  // маска 320×320 → полный кадр + guided filter по яркости фото (уточнение краёв)
+  function tryGuidedMask(smallAlpha, baseCanvas) {
+    var W = baseCanvas.width, H = baseCanvas.height, S = 320, n = W * H;
+    var p = new Float32Array(n);
+    var x, y, i;
+    for (y = 0; y < H; y++) {
+      var sy = (y + 0.5) * S / H - 0.5;
+      var y0 = Math.max(0, Math.floor(sy)), y1 = Math.min(S - 1, y0 + 1), fy = Math.max(0, Math.min(1, sy - y0));
+      for (x = 0; x < W; x++) {
+        var sx = (x + 0.5) * S / W - 0.5;
+        var x0 = Math.max(0, Math.floor(sx)), x1 = Math.min(S - 1, x0 + 1), fx = Math.max(0, Math.min(1, sx - x0));
+        var a = (smallAlpha[y0 * S + x0] * (1 - fx) + smallAlpha[y0 * S + x1] * fx) * (1 - fy) +
+                (smallAlpha[y1 * S + x0] * (1 - fx) + smallAlpha[y1 * S + x1] * fx) * fy;
+        p[y * W + x] = trySmooth((a / 255 - 0.25) / 0.5);
+      }
+    }
+    var bd = baseCanvas.getContext('2d').getImageData(0, 0, W, H).data;
+    var I = new Float32Array(n), II = new Float32Array(n), Ip = new Float32Array(n);
+    for (i = 0; i < n; i++) {
+      var q = i * 4;
+      I[i] = (0.114 * bd[q + 2] + 0.587 * bd[q + 1] + 0.299 * bd[q]) / 255;
+      II[i] = I[i] * I[i];
+      Ip[i] = I[i] * p[i];
+    }
+    var r = 8, eps = 0.0008;
+    var mI = tryBoxFilter(I, W, H, r), mp = tryBoxFilter(p, W, H, r);
+    var mII = tryBoxFilter(II, W, H, r), mIp = tryBoxFilter(Ip, W, H, r);
+    var ca = new Float32Array(n), cb = new Float32Array(n);
+    for (i = 0; i < n; i++) {
+      var varI = mII[i] - mI[i] * mI[i];
+      var covIp = mIp[i] - mI[i] * mp[i];
+      ca[i] = covIp / (varI + eps);
+      cb[i] = mp[i] - ca[i] * mI[i];
+    }
+    var ma = tryBoxFilter(ca, W, H, r), mb = tryBoxFilter(cb, W, H, r);
+    var out = new Float32Array(n);
+    for (i = 0; i < n; i++) out[i] = tryClamp(ma[i] * I[i] + mb[i], 0, 1);
+    return out;
+  }
+
+  function tryMaskFromAlpha(alpha, W, H) {
+    var c = tryCanvas(W, H);
+    var ctx = c.getContext('2d');
+    var img = ctx.createImageData(W, H);
+    var d = img.data;
+    for (var i = 0; i < W * H; i++) {
+      d[i * 4] = 255; d[i * 4 + 1] = 255; d[i * 4 + 2] = 255;
+      d[i * 4 + 3] = Math.round(tryClamp(alpha[i], 0, 1) * 255);
+    }
+    ctx.putImageData(img, 0, 0);
+    return c;
+  }
+
+  function tryLoadImageSrc(src, name, token) {
+    var img = new Image();
+    img.onload = function () {
+      if (token !== tryState.token) return;
+      var W = TRY_W, H = TRY_H;
+      var raw = tryCanvas(W, H);
+      tryDrawCover(raw.getContext('2d'), img, W, H);
+      tryState.base = raw;
+      tryState.mask = null;
+      tryState.maskInfo = null;
+      tryState.edges = null;
+      trySetStatus('Определяем здание на фото…');
+      tryRender();
+      var shortName = name && name.length > 34 ? name.slice(0, 31) + '…' : (name || 'фото');
+      tryEnsureSession().then(function (session) {
+        if (token !== tryState.token) return null;
+        return trySegment(session, raw);
+      }).then(function (smallAlpha) {
+        if (!smallAlpha || token !== tryState.token) return;
+        var alpha = tryGuidedMask(smallAlpha, raw);
+        var maskC = tryMaskFromAlpha(alpha, W, H);
+        var info = tryAnalyzeMask(maskC);
+        tryState.mask = maskC;
+        tryState.maskInfo = info;
+        tryState.edges = null;
+        tryGradeEvening(raw, maskC);
+        trySetStatus('Ваше фото: ' + shortName + ' · вечерний вид');
+        tryRender();
+      }).catch(function (err) {
+        if (window.console && console.warn) console.warn('tryon segment failed:', err && (err.stack || err.message || err));
+        if (token !== tryState.token) return;
+        tryState.mask = null;
+        tryState.maskInfo = null;
+        tryState.edges = null;
+        tryGradeEvening(raw, null);
+        trySetStatus('Ваше фото: ' + shortName + ' · вечерний вид');
+        trySetError('Не удалось автоматически выделить здание на фото — подсветка показана на весь кадр. Попробуйте снимок, где здание занимает большую часть кадра.');
+        tryRender();
+      });
+    };
+    img.onerror = function () { if (token === tryState.token) trySetError('Не удалось открыть файл. Попробуйте JPG или PNG.'); };
+    img.src = src;
+  }
+
   function tryLoadFile(file) {
     if (!file) return;
     if (!/^image\//.test(file.type || '')) { trySetError('Это не изображение. Выберите файл JPG или PNG.'); return; }
     if (file.size > 25 * 1024 * 1024) { trySetError('Файл больше 25 МБ — уменьшите фото и попробуйте снова.'); return; }
     trySetError('');
+    var token = ++tryState.token;
     var reader = new FileReader();
-    reader.onload = function () {
-      var img = new Image();
-      img.onload = function () {
-        tryState.img = img;
-        trySetStatus('Ваше фото: ' + (file.name.length > 34 ? file.name.slice(0, 31) + '…' : file.name));
-        tryRender();
-      };
-      img.onerror = function () { trySetError('Не удалось открыть файл. Попробуйте JPG или PNG.'); };
-      img.src = reader.result;
-    };
-    reader.onerror = function () { trySetError('Не удалось прочитать файл. Попробуйте ещё раз.'); };
+    reader.onload = function () { tryLoadImageSrc(reader.result, file.name, token); };
+    reader.onerror = function () { if (token === tryState.token) trySetError('Не удалось прочитать файл. Попробуйте ещё раз.'); };
     reader.readAsDataURL(file);
   }
 
   function tryLoadDemo() {
     trySetError('');
+    var token = ++tryState.token;
+    trySetStatus('Загружаем пример…');
     var img = new Image();
-    img.onload = function () { tryState.img = img; trySetStatus(TRY_DEMO.label); tryRender(); };
+    var maskImg = new Image();
+    var loaded = 0, failed = false;
+    var done = function () {
+      if (failed || token !== tryState.token) return;
+      loaded++;
+      if (loaded < 2) return;
+      var W = TRY_W, H = TRY_H;
+      var base = tryCanvas(W, H);
+      tryDrawCover(base.getContext('2d'), img, W, H);
+      var maskC = tryCanvas(W, H);
+      tryDrawCover(maskC.getContext('2d'), maskImg, W, H);
+      tryState.base = base;
+      tryState.mask = maskC;
+      tryState.maskInfo = tryAnalyzeMask(maskC);
+      tryState.edges = null;
+      trySetStatus(TRY_DEMO.label);
+      tryRender();
+    };
+    var fail = function () {
+      if (token !== tryState.token) return;
+      failed = true;
+      trySetStatus('');
+      trySetError('Не удалось загрузить пример. Обновите страницу или загрузите своё фото.');
+    };
+    img.onload = done; img.onerror = fail;
+    maskImg.onload = done; maskImg.onerror = fail;
     img.src = TRY_DEMO.src;
+    maskImg.src = TRY_DEMO.mask;
   }
 
   function initTryonPage() {
@@ -3295,7 +3783,14 @@
     syncTempHint();
     syncToggle();
     syncResult();
-    tryLoadDemo();
+    var photoParam = qsParam('photo');
+    if (photoParam && /^assets\/[A-Za-z0-9_\-./]+\.(jpe?g|png|webp)$/i.test(photoParam) && photoParam.indexOf('..') < 0) {
+      trySetError('');
+      var pToken = ++tryState.token;
+      tryLoadImageSrc(photoParam, photoParam.split('/').pop(), pToken);
+    } else {
+      tryLoadDemo();
+    }
   }
 
   /* ========================================================================

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Примерка подсветки на фото фасада — Delight Focus</title>
-  <meta name="description" content="Загрузите фото здания, выберите приём — заливка, контур или акцент — и температуру света: увидите, как фасад будет выглядеть с архитектурной подсветкой, и получите ориентировочный комплект. Фото обрабатывается в браузере.">
+  <meta name="description" content="Загрузите фото здания: примерка переведёт кадр в вечерний вид, сама найдёт здание на снимке и нанесёт свет только на фасад. Выберите приём — заливка, контур или акцент — и температуру света, получите ориентировочный комплект. Фото обрабатывается в браузере.">
   <meta name="theme-color" content="#070707">
   <link rel="icon" href="assets/brand/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/css/styles.css">
@@ -24,10 +24,11 @@
           </nav>
           <span class="eyebrow eyebrow--accent">Примерка подсветки</span>
           <h1 class="h1 page-hero__title">Примерьте свет <em>на свой фасад</em></h1>
-          <p class="lead page-hero__lead">Загрузите вечернее или ночное фото здания, выберите приём и температуру света — увидите, как фасад будет выглядеть с подсветкой, и получите ориентировочный комплект. Фото обрабатывается прямо в браузере и никуда не отправляется.</p>
+          <p class="lead page-hero__lead">Загрузите фото здания: примерка переведёт кадр в вечерний вид, сама найдёт здание на снимке и нанесёт свет только на фасад. Выберите приём и температуру света — увидите, как фасад будет выглядеть с подсветкой, и получите ориентировочный комплект. Фото обрабатывается прямо в браузере и никуда не отправляется.</p>
           <div class="page-hero__meta">
             <span>Заливка · контур · акцент</span>
             <span>2700K · 3000K · 4000K</span>
+            <span>Вечерний вид · свет по силуэту здания</span>
             <span>Фото не покидает браузер</span>
           </div>
         </div>
@@ -49,7 +50,7 @@
                 <label class="try-drop" for="tryPhoto" id="tryDrop">
                   <input class="try-drop__input" id="tryPhoto" type="file" accept="image/*" aria-labelledby="tryUploadLabel">
                   <span class="try-drop__icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V5M7 10l5-5 5 5M5 20h14"/></svg></span>
-                  <span class="try-drop__text"><b>Загрузить своё фото</b><small>JPG или PNG · нажмите или перетащите файл сюда</small></span>
+                  <span class="try-drop__text"><b>Загрузить своё фото</b><small>JPG или PNG · до 25 МБ · нажмите или перетащите файл сюда</small></span>
                 </label>
                 <button class="link-btn" type="button" data-try-demo>Вернуть пример: наш объект</button>
                 <p class="field__error" role="alert" id="tryError"></p>
@@ -84,7 +85,7 @@
             <div class="try-canvas-wrap" id="tryCanvasWrap">
               <canvas class="try-canvas" id="tryCanvas" width="1200" height="750" role="img" aria-label="Фасад здания с примеркой архитектурной подсветки"></canvas>
               <div class="try-canvas-bar">
-                <span class="mono" id="tryStatus">Пример: соборная мечеть «Магас»</span>
+                <span class="mono" id="tryStatus">Пример: соборная мечеть «Магас» · вечер</span>
                 <button class="chip chip--toggle" type="button" data-try-toggle aria-pressed="true">Свет включён</button>
               </div>
             </div>
@@ -95,9 +96,9 @@
         <div class="calc-how">
           <h2 class="h3">Как это работает</h2>
           <div class="calc-how__grid">
-            <div class="calc-how__item"><b>01 · Приём</b><p>Заливка мягко проявляет всю плоскость фасада, контур обводит карниз и кромки, акцент ставит узкие лучи на колонны и входы. На фото показан общий характер света — точную расстановку приборов инженер подбирает по объекту.</p></div>
+            <div class="calc-how__item"><b>01 · Вечер и силуэт</b><p>Примерка сама переводит кадр в вечерний вид и определяет здание на снимке. Заливка мягко проявляет плоскость фасада, контур обводит карниз и кромки, акцент ставит узкие лучи на башни и входы — фон и небо остаются без света. На фото показан общий характер подсветки, точную расстановку приборов инженер подбирает по объекту.</p></div>
             <div class="calc-how__item"><b>02 · Температура</b><p>2700K — тёплый свет для исторических зданий, камня и дерева. 3000K — универсальный для жилых и общественных зданий. 4000K — нейтральный для стекла, бетона и металла.</p></div>
-            <div class="calc-how__item"><b>03 · Приватность</b><p>Фото не отправляется на сервер: изображение рисуется на холсте браузера и никуда не загружается. Закройте страницу — и фото исчезнет из памяти.</p></div>
+            <div class="calc-how__item"><b>03 · Приватность</b><p>Фото не отправляется на сервер: и определение здания, и подсветка выполняются прямо в браузере. Модель распознавания загружается один раз из файлов сайта. Закройте страницу — и фото исчезнет из памяти.</p></div>
           </div>
         </div>
       </div>
