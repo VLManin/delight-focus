@@ -1989,6 +1989,41 @@ body.has-compare-tray .toast-stack { bottom: 96px; }
 .case-list { margin-top: 0; }
 .case-links { display: flex; flex-wrap: wrap; gap: 12px 30px; margin-top: clamp(22px, 2.6vw, 34px); }
 
+/* Галерея кейса и просмотр фото */
+.case-gallery__count { font-size: 10px; letter-spacing: 0.16em; color: var(--muted); }
+.case-gallery { columns: 3; column-gap: clamp(10px, 1.2vw, 18px); }
+.case-gallery__item {
+  position: relative; display: block; width: 100%; margin: 0 0 clamp(10px, 1.2vw, 18px);
+  break-inside: avoid; -webkit-column-break-inside: avoid;
+  overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: #050505;
+  text-align: left;
+}
+.case-gallery__item img { width: 100%; height: auto; filter: saturate(0.96) brightness(0.94); transition: transform 0.9s var(--ease), filter 0.5s ease; }
+.case-gallery__item:hover img, .case-gallery__item:focus-visible img { transform: scale(1.035); filter: saturate(1) brightness(1); }
+.case-gallery__cap {
+  position: absolute; left: 0; right: 0; bottom: 0; display: flex; align-items: baseline; gap: 10px;
+  padding: 36px 14px 12px; font-size: 13px; line-height: 1.35; color: var(--text);
+  background: linear-gradient(180deg, rgba(7, 7, 7, 0) 0%, rgba(7, 7, 7, 0.88) 100%);
+  pointer-events: none;
+}
+.case-gallery__num { flex: none; font-size: 9.5px; letter-spacing: 0.14em; color: var(--accent); }
+.lightbox { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: clamp(12px, 2vw, 20px); }
+.lightbox__img { width: auto; max-width: 100%; height: auto; max-height: min(76vh, 900px); border-radius: calc(var(--radius) - 1px); background: #050505; }
+.lightbox__bar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 6px 14px; width: 100%; text-align: center; }
+.lightbox__count { font-size: 10px; letter-spacing: 0.16em; color: var(--accent); }
+.lightbox__cap { font-size: 14px; line-height: 1.4; color: var(--text); }
+.lightbox__nav {
+  position: absolute; top: 50%; z-index: 4; width: 48px; height: 48px; transform: translateY(-50%);
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--line-strong); border-radius: 50%; background: rgba(7, 7, 7, 0.62); color: var(--text);
+  -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px);
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+.lightbox__nav:hover { border-color: var(--accent); color: var(--accent); background: rgba(7, 7, 7, 0.85); }
+.lightbox__nav svg { width: 20px; height: 20px; }
+.lightbox__nav--prev { left: 14px; }
+.lightbox__nav--next { right: 14px; }
+
 /* --- Печатные документы: КП, счёт, спецификация, УПД ----------------------- */
 
 .doc-body { background: #0b0b0c; }
@@ -2247,6 +2282,7 @@ body.has-compare-tray .toast-stack { bottom: 96px; }
   .lt-stage { grid-template-columns: 1fr; }
   .lt-stage__scheme { width: 100%; max-width: 720px; margin: 0 auto; }
   .case-story { grid-template-columns: 1fr; gap: 8px; }
+  .case-gallery { columns: 2; }
   .kit-card:not(.kit-card--compact) { grid-template-columns: 1fr; }
   .kit-card:not(.kit-card--compact) .kit-card__media { min-height: 0; aspect-ratio: 16 / 8.4; }
   .trust-grid, .warranty-grid { grid-template-columns: 1fr; }
@@ -2291,6 +2327,10 @@ body.has-compare-tray .toast-stack { bottom: 96px; }
   .ba__label { top: 10px; padding: 5px 9px; font-size: 9px; }
   .ba__label--before { left: 10px; }
   .ba__label--after { right: 10px; }
+  .case-gallery { columns: 1; }
+  .lightbox__nav { width: 40px; height: 40px; }
+  .lightbox__nav--prev { left: 8px; }
+  .lightbox__nav--next { right: 8px; }
   .doc-page { padding-left: 14px; padding-right: 14px; }
   .doc-paper { padding: 18px 16px; overflow-x: auto; }
   .doc-table { min-width: 460px; }

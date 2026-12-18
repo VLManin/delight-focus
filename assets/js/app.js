@@ -822,7 +822,7 @@
      Модальное окно проекта
      ======================================================================== */
 
-  var modalState = { lastFocus: null, onClose: null, open: false };
+  var modalState = { lastFocus: null, onClose: null, onKey: null, open: false };
 
   function ensureModalRoot() {
     var root = document.getElementById('modalRoot');
@@ -834,10 +834,11 @@
     return root;
   }
 
-  function openModal(html, label, onClose) {
+  function openModal(html, label, onClose, onKey) {
     var root = ensureModalRoot();
-    modalState.lastFocus = document.activeElement;
+    if (!modalState.open) modalState.lastFocus = document.activeElement;
     modalState.onClose = onClose || null;
+    modalState.onKey = onKey || null;
     modalState.open = true;
     root.innerHTML = '<div class="modal is-open" role="dialog" aria-modal="true" aria-label="' + esc(label || 'Диалог') + '">' +
       '<div class="modal__backdrop" data-modal-close></div>' +
@@ -856,6 +857,7 @@
     if (root) root.innerHTML = '';
     document.body.classList.remove('modal-open');
     modalState.open = false;
+    modalState.onKey = null;
     if (typeof modalState.onClose === 'function') {
       var cb = modalState.onClose;
       modalState.onClose = null;
@@ -866,6 +868,7 @@
 
   function modalKeydown(e) {
     if (!modalState.open) return;
+    if (typeof modalState.onKey === 'function' && modalState.onKey(e)) return;
     if (e.key === 'Escape') { e.preventDefault(); closeModal(); return; }
     if (e.key !== 'Tab') return;
     var root = document.getElementById('modalRoot');
@@ -2984,6 +2987,33 @@
     else toast('Оборудование проекта уже в корзине');
   }
 
+  var caseGallery = { list: [], project: null, index: 0 };
+
+  function openCaseLightbox(index) {
+    var list = caseGallery.list;
+    if (!list.length) return;
+    var i = Math.max(0, Math.min(list.length - 1, index));
+    caseGallery.index = i;
+    var g = list[i];
+    var project = caseGallery.project || { title: '' };
+    var many = list.length > 1;
+    var html = '<button class="modal__close" type="button" data-modal-close aria-label="Закрыть фотографию">' + icon('close') + '</button>' +
+      '<figure class="lightbox">' +
+        '<img class="lightbox__img" src="' + g.src + '" alt="' + esc(g.alt || g.caption || project.title) + '" width="' + g.w + '" height="' + g.h + '">' +
+        '<figcaption class="lightbox__bar">' +
+          '<span class="lightbox__count mono">' + pad2(i + 1) + ' / ' + pad2(list.length) + '</span>' +
+          '<span class="lightbox__cap">' + esc(g.caption || project.title) + '</span>' +
+        '</figcaption>' +
+      '</figure>' +
+      (many ? '<button class="lightbox__nav lightbox__nav--prev" type="button" data-gallery-nav="-1" aria-label="Предыдущее фото">' + icon('chevronLeft') + '</button>' +
+        '<button class="lightbox__nav lightbox__nav--next" type="button" data-gallery-nav="1" aria-label="Следующее фото">' + icon('chevronRight') + '</button>' : '');
+    openModal(html, 'Фотография: ' + (g.caption || project.title), null, function (e) {
+      if (e.key === 'ArrowLeft') { e.preventDefault(); openCaseLightbox(i - 1); return true; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); openCaseLightbox(i + 1); return true; }
+      return false;
+    });
+  }
+
   function initCasePage() {
     var root = document.getElementById('caseRoot');
     if (!root) return;
@@ -3002,10 +3032,30 @@
     var facts = [['Тип подсветки', project.type], ['Цветовая температура', project.temp]].concat(project.facts || []).concat([['Город', project.city], ['Год', String(project.year)]]);
     var factsHTML = facts.map(function (f) { return '<div class="case-fact"><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>'; }).join('');
     var solutionHTML = (project.solution || []).map(function (s) { return '<li>' + icon('check') + '<span>' + esc(s) + '</span></li>'; }).join('');
+    var gallery = project.gallery || [];
+    caseGallery = { list: gallery, project: project, index: 0 };
+    var galleryHTML = gallery.length
+      ? '<section class="section section--tight">' +
+          '<div class="container">' +
+            '<div class="section-head">' +
+              '<div class="section-head__main"><span class="section-head__index">Галерея</span><h2 class="h2 section-head__title">Световые <em>сценарии</em></h2><p class="section-head__desc">Кадры с объекта: цветовые сценарии, крупные планы минаретов и куполов, отражения после дождя. Нажмите на фотографию, чтобы открыть её крупно.</p></div>' +
+              '<div class="section-head__aside"><span class="case-gallery__count mono">' + pad2(gallery.length) + ' фото</span></div>' +
+            '</div>' +
+            '<div class="case-gallery">' +
+              gallery.map(function (g, i) {
+                return '<button class="case-gallery__item reveal" type="button" data-gallery-open="' + i + '" aria-label="Открыть фото крупно: ' + esc(g.caption || project.title) + '">' +
+                  '<img src="' + g.src + '" alt="' + esc(g.alt || g.caption || project.title) + '" loading="lazy" width="' + g.w + '" height="' + g.h + '">' +
+                  '<span class="case-gallery__cap"><span class="case-gallery__num mono">' + pad2(i + 1) + '</span><span>' + esc(g.caption || '') + '</span></span>' +
+                '</button>';
+              }).join('') +
+            '</div>' +
+          '</div>' +
+        '</section>'
+      : '';
 
     root.innerHTML =
       '<section class="case-hero">' +
-        '<div class="case-hero__media"><img src="' + project.image + '" alt="' + esc(project.title) + ' — архитектурная подсветка фасада" width="1400" height="800"></div>' +
+        '<div class="case-hero__media"><img src="' + project.image + '" alt="' + esc(project.title) + ' — архитектурная подсветка фасада" width="1400" height="800"' + (project.heroPos ? ' style="object-position:' + project.heroPos + '"' : '') + '></div>' +
         '<div class="case-hero__overlay" aria-hidden="true"></div>' +
         '<div class="container case-hero__inner">' +
           '<nav class="breadcrumbs" aria-label="Хлебные крошки"><a href="index.html">Главная</a><span aria-hidden="true">/</span><a href="projects.html">Проекты</a><span aria-hidden="true">/</span><span aria-current="page">' + esc(project.title) + '</span></nav>' +
@@ -3032,6 +3082,8 @@
           '</div>' +
         '</div>' +
       '</section>' +
+
+      galleryHTML +
 
       '<section class="section section--tight">' +
         '<div class="container case-story">' +
@@ -3587,6 +3639,12 @@
 
     t = e.target.closest('[data-project-open]');
     if (t && PAGE === 'projects') { e.preventDefault(); openProjectModal(t.getAttribute('data-project-open')); return; }
+
+    t = e.target.closest('[data-gallery-open]');
+    if (t && PAGE === 'case') { openCaseLightbox(parseInt(t.getAttribute('data-gallery-open'), 10) || 0); return; }
+
+    t = e.target.closest('[data-gallery-nav]');
+    if (t && PAGE === 'case') { openCaseLightbox(caseGallery.index + (parseInt(t.getAttribute('data-gallery-nav'), 10) || 0)); return; }
 
     t = e.target.closest('[data-modal-close]');
     if (t) { closeModal(); return; }
