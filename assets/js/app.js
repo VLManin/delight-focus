@@ -3118,9 +3118,15 @@
       '</section>';
 
     var ba = root.querySelector('.ba');
+    var baFrame = root.querySelector('.ba__frame');
     var range = root.querySelector('.ba__range');
     if (ba && range) {
-      range.addEventListener('input', function () { ba.style.setProperty('--ba', range.value); });
+      var syncBa = function () {
+        ba.style.setProperty('--ba', range.value);
+        if (baFrame) baFrame.style.setProperty('--ba', range.value);
+      };
+      range.addEventListener('input', syncBa);
+      range.addEventListener('change', syncBa);
     }
     initReveal(root);
   }
