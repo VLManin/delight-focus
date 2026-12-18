@@ -684,17 +684,30 @@ body[data-header="solid"] .site-header::before { opacity: 0; }
 
 .catalog-band { background: var(--ink-2); border-block: 1px solid var(--line); overflow: hidden; }
 .catalog-band .section-head { margin-bottom: 28px; }
-.rail-controls { display: inline-flex; gap: 8px; }
+.rail-shell { position: relative; }
+.rail-controls {
+  position: absolute; inset: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  pointer-events: none;
+  z-index: 3;
+}
 .rail-btn {
   width: 46px; height: 46px;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   color: var(--text);
+  background: rgba(7, 7, 7, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  pointer-events: auto;
   transition: border-color 0.25s ease, color 0.25s ease, background-color 0.25s ease, opacity 0.25s ease;
 }
+.rail-controls .rail-btn:first-child { margin-left: calc(-1 * clamp(0px, var(--gutter) - 8px, 22px)); }
+.rail-controls .rail-btn:last-child { margin-right: calc(-1 * clamp(0px, var(--gutter) - 8px, 22px)); }
 .rail-btn svg { width: 18px; height: 18px; }
-.rail-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(255, 176, 58, 0.06); }
+.rail-btn:hover { border-color: var(--accent); color: var(--accent); background: rgba(20, 16, 8, 0.82); }
 .rail-btn[disabled] { opacity: 0.3; pointer-events: none; }
 
 .product-rail {
