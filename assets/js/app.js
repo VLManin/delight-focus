@@ -271,6 +271,7 @@
     layers: '<path d="m12 3 9 5-9 5-9-5 9-5ZM3 13l9 5 9-5M3 17l9 5 9-5"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
     minus: '<path d="M5 12h14"/>',
+    menu: '<rect x="4" y="4" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1"/>',
     building: '<path d="M4 21V8l8-5 8 5v13M9 21v-5h6v5M8 11h.01M12 11h.01M16 11h.01M8 14h.01M16 14h.01"/>'
   };
 
@@ -311,7 +312,62 @@
 
   function activeNavId() {
     if (PAGE === 'product') return 'catalog';
+    if (SERVICE_PAGES.indexOf(PAGE) !== -1) return 'services';
     return PAGE;
+  }
+
+  var SERVICE_PAGES = ['calculator', 'tryon', 'kits', 'compare', 'blog', 'article', 'reviews', 'warranty'];
+
+  function tryCurrentHref(href) {
+    var parts = String(href || '').split('#');
+    var page = window.location.pathname.split('/').pop() || 'index.html';
+    var hash = window.location.hash || '';
+    if (parts[0] !== page) return false;
+    return parts[1] ? hash === '#' + parts[1] : !hash;
+  }
+
+  function quickMenuGroupsHTML() {
+    return (DF.quickMenu || []).map(function (g, gi) {
+      return '<section class="quick-menu__group' + (g.id === 'services' ? ' quick-menu__group--services' : '') + '">' +
+        '<p class="quick-menu__title"><span>' + pad2(gi + 1) + '</span>' + esc(g.label) + '</p>' +
+        '<ul class="quick-menu__list">' +
+          (g.items || []).map(function (it) {
+            var on = tryCurrentHref(it.href);
+            return '<li><a class="quick-menu__link' + (on ? ' is-active' : '') + '" href="' + esc(it.href) + '"' + (on ? ' aria-current="page"' : '') + '>' +
+              '<b>' + esc(it.label) + '</b>' + (it.note ? '<small>' + esc(it.note) + '</small>' : '') +
+            '</a></li>';
+          }).join('') +
+        '</ul>' +
+      '</section>';
+    }).join('');
+  }
+
+  function mobileMenuGroupsHTML() {
+    return (DF.quickMenu || []).map(function (g, gi) {
+      return '<div class="mobile-menu__group' + (g.id === 'services' ? ' mobile-menu__group--services' : '') + '">' +
+        '<span class="mobile-menu__group-title"><span>' + pad2(gi + 1) + '</span>' + esc(g.label) + '</span>' +
+        '<div class="mobile-menu__group-links">' +
+          (g.items || []).map(function (it) {
+            var on = tryCurrentHref(it.href);
+            return '<a href="' + esc(it.href) + '"' + (on ? ' aria-current="page"' : '') + '>' + esc(it.label) + '</a>';
+          }).join('') +
+        '</div>' +
+      '</div>';
+    }).join('');
+  }
+
+  function siteNavHTML(active) {
+    var html = '';
+    var inserted = false;
+    function servicesBtn() {
+      return '<button class="site-nav__link site-nav__btn' + (active === 'services' ? ' is-active' : '') + '" type="button" data-action="toggle-quick-menu" data-quick-focus="services" aria-expanded="false" aria-controls="quickMenu" title="Калькулятор, примерка на фото, комплекты, блог">Сервисы' + icon('arrowDown', 'site-nav__chev') + '</button>';
+    }
+    DF.nav.forEach(function (item) {
+      html += '<a class="site-nav__link' + (item.id === active ? ' is-active' : '') + '" href="' + item.href + '"' + (item.id === active ? ' aria-current="page"' : '') + '>' + esc(item.label) + '</a>';
+      if (item.id === 'catalog' && !inserted) { html += servicesBtn(); inserted = true; }
+    });
+    if (!inserted) html += servicesBtn();
+    return html;
   }
 
   function headerActionsHTML() {
@@ -328,6 +384,10 @@
         icon('cart') +
         '<span class="cart-count"' + (count ? '' : ' hidden') + '>' + count + '</span>' +
       '</a>' +
+      '<button class="header-pill header-menu-btn" type="button" data-action="toggle-quick-menu" aria-label="Открыть меню разделов" aria-expanded="false" aria-controls="quickMenu" title="Все разделы сайта">' +
+        icon('menu') +
+        '<span class="header-pill__label">Меню</span>' +
+      '</button>' +
       '<button class="burger" id="burger" type="button" data-action="toggle-menu" aria-label="Открыть меню" aria-expanded="false" aria-controls="mobileMenu">' +
         '<span></span><span></span><span></span>' +
       '</button>';
@@ -341,13 +401,28 @@
       '<div class="container container--wide header-inner">' +
         logoHTML('') +
         '<nav class="site-nav" aria-label="Основная навигация">' +
-          DF.nav.map(function (item) {
-            return '<a class="site-nav__link' + (item.id === active ? ' is-active' : '') + '" href="' + item.href + '"' + (item.id === active ? ' aria-current="page"' : '') + '>' + esc(item.label) + '</a>';
-          }).join('') +
+          siteNavHTML(active) +
         '</nav>' +
         '<div class="header-actions" id="headerActions">' + headerActionsHTML() + '</div>' +
       '</div>' +
     '</header>' +
+    '<div class="quick-menu__scrim" id="quickMenuScrim" data-action="close-quick-menu" aria-hidden="true"></div>' +
+    '<nav class="quick-menu" id="quickMenu" aria-label="Все разделы сайта" aria-hidden="true">' +
+      '<div class="container container--wide">' +
+        '<div class="quick-menu__top">' +
+          '<span class="quick-menu__eyebrow">Быстрый доступ · все разделы</span>' +
+          '<span class="quick-menu__tools"><span class="quick-menu__esc mono">Esc — закрыть</span>' +
+            '<button class="quick-menu__close" type="button" data-action="close-quick-menu">Закрыть ' + icon('close') + '</button></span>' +
+        '</div>' +
+        '<div class="quick-menu__grid">' + quickMenuGroupsHTML() + '</div>' +
+        '<div class="quick-menu__foot">' +
+          '<a href="' + esc(DF.brand.phoneHref) + '">' + esc(DF.brand.phone) + '</a>' +
+          '<a href="mailto:' + esc(DF.brand.email) + '">' + esc(DF.brand.email) + '</a>' +
+          '<a href="' + esc(DF.brand.telegram) + '" target="_blank" rel="noopener">Telegram ' + esc(DF.brand.telegramLabel) + '</a>' +
+          '<a class="quick-menu__cta" href="contacts.html">Задать вопрос ' + icon('arrowUpRight') + '</a>' +
+        '</div>' +
+      '</div>' +
+    '</nav>' +
     '<div class="mobile-menu" id="mobileMenu" aria-hidden="true">' +
       '<div class="mobile-menu__head">' +
         logoHTML('') +
@@ -358,6 +433,7 @@
           return '<a class="mobile-menu__link' + (item.id === active ? ' is-active' : '') + '" href="' + item.href + '"><span>' + pad2(i + 1) + '</span>' + esc(item.label) + '</a>';
         }).join('') +
       '</nav>' +
+      '<div class="mobile-menu__groups" aria-label="Все разделы сайта">' + mobileMenuGroupsHTML() + '</div>' +
       '<div class="mobile-menu__meta">' +
         '<a href="' + esc(DF.brand.phoneHref) + '">' + esc(DF.brand.phone) + '</a>' +
         '<a href="mailto:' + esc(DF.brand.email) + '">' + esc(DF.brand.email) + '</a>' +
@@ -370,7 +446,11 @@
 
   function refreshHeaderActions() {
     var host = document.getElementById('headerActions');
-    if (host) host.innerHTML = headerActionsHTML();
+    if (host) {
+      host.innerHTML = headerActionsHTML();
+      var btn = host.querySelector('.header-menu-btn');
+      if (btn && document.body.classList.contains('qm-open')) btn.setAttribute('aria-expanded', 'true');
+    }
   }
 
   function syncHeaderScroll() {
@@ -382,6 +462,7 @@
   function setMenu(open) {
     var menu = document.getElementById('mobileMenu');
     if (!menu) return;
+    if (open && document.body.classList.contains('qm-open')) setQuickMenu(false);
     menu.classList.toggle('is-open', open);
     menu.setAttribute('aria-hidden', open ? 'false' : 'true');
     document.body.classList.toggle('menu-open', open);
@@ -394,6 +475,36 @@
       window.setTimeout(function () { var first = menu.querySelector('.mobile-menu__link'); if (first) first.focus(); }, 120);
     } else if (burger) {
       burger.focus();
+    }
+  }
+
+  function setQuickMenu(open, focusGroup) {
+    var panel = document.getElementById('quickMenu');
+    if (!panel) return;
+    if (open && document.body.classList.contains('menu-open')) setMenu(false);
+    var scrim = document.getElementById('quickMenuScrim');
+    var wasServices = panel.classList.contains('is-services');
+    panel.classList.toggle('is-open', open);
+    panel.classList.toggle('is-services', !!open && focusGroup === 'services');
+    panel.setAttribute('aria-hidden', open ? 'false' : 'true');
+    if (scrim) scrim.classList.toggle('is-open', open);
+    document.body.classList.toggle('qm-open', open);
+    $$('[data-action="toggle-quick-menu"]').forEach(function (b) {
+      b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    });
+    var menuBtn = document.querySelector('.header-menu-btn');
+    if (menuBtn) menuBtn.setAttribute('aria-label', open ? 'Закрыть меню разделов' : 'Открыть меню разделов');
+    if (open) {
+      var scope = focusGroup === 'services' ? panel.querySelector('.quick-menu__group--services') : panel;
+      var first = scope ? scope.querySelector('.quick-menu__link') : null;
+      window.setTimeout(function () { if (first) first.focus(); }, 120);
+    } else {
+      var active = document.activeElement;
+      var navBtn = document.querySelector('.site-nav__btn');
+      if (panel.contains(active)) {
+        if (wasServices && navBtn) navBtn.focus();
+        else if (menuBtn) menuBtn.focus();
+      }
     }
   }
 
@@ -4893,11 +5004,26 @@
      ======================================================================== */
 
   function onDocClick(e) {
+    var qmOpen = document.body.classList.contains('qm-open');
+    var qmHit = e.target.closest ? e.target.closest('#quickMenu, [data-action="toggle-quick-menu"], [data-action="close-quick-menu"]') : null;
+    if (qmOpen && !qmHit) { setQuickMenu(false); return; }
+
     var t = e.target.closest ? e.target.closest('[data-action]') : null;
     if (t) {
       var action = t.getAttribute('data-action');
       if (action === 'toggle-menu') setMenu(!document.body.classList.contains('menu-open'));
       else if (action === 'close-menu') setMenu(false);
+      else if (action === 'toggle-quick-menu') {
+        setQuickMenu(!qmOpen, t.getAttribute('data-quick-focus'));
+        return;
+      } else if (action === 'close-quick-menu') {
+        setQuickMenu(false);
+        return;
+      }
+    }
+    if (qmOpen) {
+      var qmLink = e.target.closest ? e.target.closest('#quickMenu a[href]') : null;
+      if (qmLink) { setQuickMenu(false); return; }
     }
 
     t = e.target.closest('[data-add-cart]');
@@ -5035,7 +5161,10 @@
     window.addEventListener('scroll', syncHeaderScroll, { passive: true });
     document.addEventListener('keydown', modalKeydown);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape' && document.body.classList.contains('menu-open')) setMenu(false);
+      if (e.key === 'Escape') {
+        if (document.body.classList.contains('menu-open')) setMenu(false);
+        if (document.body.classList.contains('qm-open')) setQuickMenu(false);
+      }
     });
     document.addEventListener('click', onDocClick);
     document.addEventListener('input', function (e) {
