@@ -96,9 +96,6 @@
   }
   function getOrders() { var v = store.get(KEYS.orders, []); return Array.isArray(v) ? v : []; }
   function saveOrders(orders) { store.set(KEYS.orders, orders); }
-  function getKit(id) {
-    return (DF.kits || []).filter(function (k) { return k.id === id; })[0] || null;
-  }
   function getPost(id) {
     return (DF.posts || []).filter(function (p) { return p.id === id; })[0] || null;
   }
@@ -166,25 +163,6 @@
     return state.cart.reduce(function (sum, item) { return sum + item.qty; }, 0);
   }
 
-  /* Скидка комплекта: применяется, если в корзине есть все позиции комплекта в нужном количестве. */
-  function kitForCart(cartItems) {
-    var best = null;
-    (DF.kits || []).forEach(function (kit) {
-      var ok = true;
-      var sum = 0;
-      kit.items.forEach(function (ki) {
-        var line = cartItems.filter(function (it) { return it.id === ki.id; })[0];
-        var product = getProduct(ki.id);
-        if (!product || !line || line.qty < ki.qty) { ok = false; return; }
-        sum += unitPrice(product) * ki.qty;
-      });
-      if (!ok || sum <= 0) return;
-      var disc = Math.round(sum * kit.discount / 100);
-      if (!best || disc > best.discount) best = { id: kit.id, name: kit.name, percent: kit.discount, discount: disc };
-    });
-    return best;
-  }
-
   function cartDetails() {
     var items = state.cart.map(function (item) {
       var product = getProduct(item.id);
@@ -195,13 +173,8 @@
     var promo = state.promo && DF.promos[state.promo] ? DF.promos[state.promo] : null;
     var promoEligible = !!(promo && subtotal >= (promo.min || 0));
     var promoDiscount = promoEligible ? Math.round(subtotal * promo.value / 100) : 0;
-    var kit = kitForCart(state.cart);
     var discount = 0, discountLabel = '', discountKind = '';
-    if (kit && kit.discount >= promoDiscount) {
-      discount = kit.discount;
-      discountLabel = 'Комплект «' + kit.name + '» · −' + kit.percent + '%';
-      discountKind = 'kit';
-    } else if (promoDiscount > 0) {
+    if (promoDiscount > 0) {
       discount = promoDiscount;
       discountLabel = 'Промокод ' + state.promo;
       discountKind = 'promo';
@@ -216,7 +189,6 @@
       promoCode: state.promo,
       promoEligible: promoEligible,
       promoDiscount: promoDiscount,
-      kit: kit,
       discount: discount,
       discountLabel: discountLabel,
       discountKind: discountKind
@@ -315,7 +287,7 @@
     return PAGE;
   }
 
-  var SERVICE_PAGES = ['kits', 'compare', 'blog', 'article', 'reviews', 'warranty'];
+  var SERVICE_PAGES = ['compare', 'blog', 'article', 'reviews', 'warranty'];
 
   function tryCurrentHref(href) {
     var parts = String(href || '').split('#');
@@ -359,7 +331,7 @@
     var html = '';
     var inserted = false;
     function servicesBtn() {
-      return '<button class="site-nav__link site-nav__btn' + (active === 'services' ? ' is-active' : '') + '" type="button" data-action="toggle-quick-menu" data-quick-focus="services" aria-expanded="false" aria-controls="quickMenu" title="Готовые комплекты, сравнение, блог">Сервисы' + icon('arrowDown', 'site-nav__chev') + '</button>';
+      return '<button class="site-nav__link site-nav__btn' + (active === 'services' ? ' is-active' : '') + '" type="button" data-action="toggle-quick-menu" data-quick-focus="services" aria-expanded="false" aria-controls="quickMenu" title="Сравнение товаров, блог, отзывы, гарантия">Сервисы' + icon('arrowDown', 'site-nav__chev') + '</button>';
     }
     DF.nav.forEach(function (item) {
       html += '<a class="site-nav__link' + (item.id === active ? ' is-active' : '') + '" href="' + item.href + '"' + (item.id === active ? ' aria-current="page"' : '') + '>' + esc(item.label) + '</a>';
@@ -372,6 +344,7 @@
   function headerActionsHTML() {
     var user = state.user;
     var count = cartCount();
+    var partner = partnerInfo();
     var accountLabel = user ? (user.name.split(/\s+/)[0] || 'Кабинет') : 'Личный кабинет';
     return '' +
       '<a class="header-phone" href="' + esc(DF.brand.phoneHref) + '">' + esc(DF.brand.phone) + '</a>' +
@@ -379,10 +352,10 @@
         icon('account') +
         '<span class="header-pill__label">' + esc(accountLabel) + '</span>' +
       '</a>' +
-      '<a class="header-pill header-cart" href="cart.html" aria-label="Корзина, товаров: ' + count + '" title="Корзина">' +
+      (partner ? '<a class="header-pill header-cart" href="cart.html" aria-label="Корзина, товаров: ' + count + '" title="Корзина">' +
         icon('cart') +
         '<span class="cart-count"' + (count ? '' : ' hidden') + '>' + count + '</span>' +
-      '</a>' +
+      '</a>' : '') +
       '<button class="header-pill header-menu-btn" type="button" data-action="toggle-quick-menu" aria-label="Открыть меню разделов" aria-expanded="false" aria-controls="quickMenu" title="Все разделы сайта">' +
         icon('menu') +
         '<span class="header-pill__label">Меню</span>' +
@@ -527,14 +500,12 @@
             '</div>' +
             '<div class="footer-col">' +
               '<span class="footer-col__title">Сервисы</span>' +
-              '<a href="kits.html">Готовые комплекты</a>' +
               '<a href="compare.html">Сравнение товаров</a>' +
               '<a href="blog.html">Блог о подсветке</a>' +
             '</div>' +
             '<div class="footer-col">' +
               '<span class="footer-col__title">Клиентам</span>' +
               '<a href="account.html">Личный кабинет</a>' +
-              '<a href="cart.html">Корзина и заказ</a>' +
               '<a href="reviews.html">Отзывы</a>' +
               '<a href="warranty.html">Гарантия и сертификаты</a>' +
               '<a href="partners.html">Стать партнёром</a>' +
@@ -889,17 +860,27 @@
     var fav = state.favorites.indexOf(product.id) !== -1;
     var cmp = isCompared(product.id);
     var partner = partnerInfo();
-    var price = unitPrice(product);
-    var discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
     var badges = '';
     if (product.badge) badges += '<span class="badge">' + esc(product.badge) + '</span>';
-    if (partner) badges += '<span class="badge badge--partner">Партнёрская цена</span>';
-    else if (discount > 0) badges += '<span class="badge badge--muted">−' + discount + '%</span>';
-    var low = product.stock > 0 && product.stock <= 10;
-    var stockText = product.stock > 0 ? 'В наличии: ' + product.stock + ' шт.' : 'Под заказ';
-    var priceHTML = partner
-      ? '<span class="price__old">' + money(product.price) + '</span><span class="price__partner">' + money(price) + '</span>'
-      : (product.oldPrice ? '<span class="price__old">' + money(product.oldPrice) + '</span>' : '') + '<span>' + money(price) + '</span>';
+    var foot = '';
+    if (partner) {
+      var price = unitPrice(product);
+      var discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
+      badges += '<span class="badge badge--partner">Партнёрская цена</span>';
+      if (discount > 0) badges += '<span class="badge badge--muted">−' + discount + '%</span>';
+      var low = product.stock > 0 && product.stock <= 10;
+      var stockText = product.stock > 0 ? 'В наличии: ' + product.stock + ' шт.' : 'Под заказ';
+      var priceHTML = '<span class="price__old">' + money(product.price) + '</span><span class="price__partner">' + money(price) + '</span>';
+      foot = '<div class="product-card__foot">' +
+          '<div>' +
+            '<div class="price">' + priceHTML + '</div>' +
+            '<span class="product-card__stock' + (low ? ' product-card__stock--low' : '') + '">' + stockText + '</span>' +
+          '</div>' +
+          '<button class="add-btn" type="button" data-add-cart="' + product.id + '" aria-label="Добавить в корзину: ' + esc(product.name) + '">' + icon('cartPlus') + '</button>' +
+        '</div>';
+    } else {
+      foot = '<div class="product-card__foot product-card__foot--guest"><span class="product-card__more">Подробнее ' + icon('arrowUpRight') + '</span></div>';
+    }
     return '<article class="product-card" data-product-id="' + product.id + '">' +
       '<div class="product-card__media">' +
         '<a href="product.html?id=' + product.id + '" aria-label="' + esc(product.name) + ' — подробнее">' +
@@ -916,13 +897,7 @@
         '<h3 class="product-card__title"><a href="product.html?id=' + product.id + '">' + esc(product.name) + '</a></h3>' +
         '<p class="product-card__tagline">' + esc(product.tagline) + '</p>' +
         '<ul class="product-card__specs">' + product.shortSpecs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' +
-        '<div class="product-card__foot">' +
-          '<div>' +
-            '<div class="price">' + priceHTML + '</div>' +
-            '<span class="product-card__stock' + (low ? ' product-card__stock--low' : '') + '">' + stockText + '</span>' +
-          '</div>' +
-          '<button class="add-btn" type="button" data-add-cart="' + product.id + '" aria-label="Добавить в корзину: ' + esc(product.name) + '">' + icon('cartPlus') + '</button>' +
-        '</div>' +
+        foot +
       '</div>' +
     '</article>';
   }
@@ -1088,8 +1063,6 @@
       window.setTimeout(sync, 60);
     }
 
-    var kitsHost = document.getElementById('homeKits');
-    if (kitsHost) kitsHost.innerHTML = (DF.kits || []).map(function (k) { return kitCardHTML(k, { compact: true }); }).join('');
     initHeroFx();
 
     bindLeadForm(document.getElementById('leadForm'), 'Заявка с главной');
@@ -1361,6 +1334,9 @@
     }
     var sort = document.getElementById('catalogSort');
     if (sort) {
+      if (!partnerInfo()) {
+        $$('option[value="price-asc"], option[value="price-desc"]', sort).forEach(function (o) { o.parentNode.removeChild(o); });
+      }
       sort.addEventListener('change', function () {
         catalogState.sort = sort.value;
         renderCatalog();
@@ -1392,19 +1368,52 @@
       root.innerHTML = '<div class="container"><div class="empty-state"><div class="empty-state__icon">' + icon('search') + '</div><h3>Товар не найден</h3><p>Возможно, ссылка устарела. Откройте каталог и выберите оборудование из актуальной линейки.</p><a class="btn btn--primary" href="catalog.html">Перейти в каталог ' + icon('arrowUpRight', 'btn__icon') + '</a></div></div>';
       return;
     }
-    document.title = product.name + ' — купить в каталоге Delight Focus';
+    document.title = product.name + ' — каталог Delight Focus';
     var metaDesc = document.querySelector('meta[name="description"]');
-    if (metaDesc) metaDesc.setAttribute('content', product.name + ' — ' + product.tagline + ' Цена ' + money(product.price) + ', гарантия 5 лет, доставка по России.');
-    var discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
+    if (metaDesc) metaDesc.setAttribute('content', product.name + ' — ' + product.tagline + ' Характеристики, подбор и расчёт подсветки под фасад.');
     var fav = state.favorites.indexOf(product.id) !== -1;
     var cmp = isCompared(product.id);
     var partner = partnerInfo();
     var price = unitPrice(product);
-    var priceHTML = '<div class="product-price">' +
-        '<span class="product-price__now">' + money(price) + '</span>' +
-        (partner
-          ? '<span class="product-price__old">' + money(product.price) + '</span><span class="product-price__save">партнёрский прайс −' + partner.discount + '%</span>'
-          : (product.oldPrice ? '<span class="product-price__old">' + money(product.oldPrice) + '</span><span class="product-price__save">выгода ' + discount + '%</span>' : '')) +
+    var priceHTML = '';
+    if (partner) {
+      var discount = product.oldPrice ? Math.round((1 - product.price / product.oldPrice) * 100) : 0;
+      priceHTML = '<div class="product-price">' +
+          '<span class="product-price__now">' + money(price) + '</span>' +
+          '<span class="product-price__old">' + money(product.price) + '</span><span class="product-price__save">партнёрский прайс −' + partner.discount + '%</span>' +
+        '</div>';
+    }
+    var buyRowHTML = partner
+      ? '<div class="buy-row">' +
+          '<div class="qty" aria-label="Количество">' +
+            '<button class="qty__btn" type="button" data-qty-action="dec" aria-label="Уменьшить количество">−</button>' +
+            '<input class="qty__input" type="number" id="productQty" value="1" min="1" max="' + Math.max(1, product.stock) + '" inputmode="numeric" aria-label="Количество">' +
+            '<button class="qty__btn" type="button" data-qty-action="inc" aria-label="Увеличить количество">+</button>' +
+          '</div>' +
+          '<button class="btn btn--primary" type="button" data-add-cart="' + product.id + '" data-use-qty="true" data-label="В корзину">' + icon('cartPlus', 'btn__icon') + '<span>В корзину</span></button>' +
+          '<button class="btn btn--outline" type="button" id="buyNowBtn">Купить сразу ' + icon('arrowRight', 'btn__icon') + '</button>' +
+          '<button class="fav-btn' + (fav ? ' is-active' : '') + '" type="button" data-toggle-fav="' + product.id + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="Добавить в избранное" style="position:static;width:52px;height:52px;background:transparent">' + icon('heart') + '</button>' +
+          '<button class="btn btn--ghost cmp-toggle' + (cmp ? ' is-active' : '') + '" type="button" data-toggle-compare="' + product.id + '" aria-pressed="' + (cmp ? 'true' : 'false') + '">' + icon('compare', 'btn__icon') + '<span data-compare-label>' + (cmp ? 'В сравнении' : 'Сравнить') + '</span></button>' +
+        '</div>'
+      : '<div class="buy-row">' +
+          '<button class="fav-btn' + (fav ? ' is-active' : '') + '" type="button" data-toggle-fav="' + product.id + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="Добавить в избранное" style="position:static;width:52px;height:52px;background:transparent">' + icon('heart') + '</button>' +
+          '<button class="btn btn--ghost cmp-toggle' + (cmp ? ' is-active' : '') + '" type="button" data-toggle-compare="' + product.id + '" aria-pressed="' + (cmp ? 'true' : 'false') + '">' + icon('compare', 'btn__icon') + '<span data-compare-label>' + (cmp ? 'В сравнении' : 'Сравнить') + '</span></button>' +
+        '</div>';
+    var perksHTML = partner
+      ? '<div class="product-perks">' +
+          '<div class="perk">' + icon('truck') + '<span>Доставка по России<br>бесплатно от ' + money(FREE_DELIVERY_FROM) + '</span></div>' +
+          '<div class="perk">' + icon('shield') + '<span>Гарантия<br>до 5 лет</span></div>' +
+          '<div class="perk">' + icon('chat') + '<span>Помощь инженера<br>с подбором и расчётом</span></div>' +
+        '</div>'
+      : '<div class="product-perks">' +
+          '<div class="perk">' + icon('shield') + '<span>Гарантия<br>до 5 лет</span></div>' +
+          '<div class="perk">' + icon('chat') + '<span>Помощь инженера<br>с подбором и расчётом</span></div>' +
+          '<div class="perk">' + icon('lock') + '<span>Цены и покупка<br>для партнёров</span></div>' +
+        '</div>' +
+        '<p class="partner-note">Покупка оборудования доступна партнёрам после активации партнёрского кода в <a class="arrow-link" href="account.html#b2b">личном кабинете ' + icon('arrowUpRight') + '</a>. Нужен подбор под фасад — <a class="arrow-link" href="contacts.html">оставьте заявку ' + icon('arrowUpRight') + '</a>.</p>';
+    var productLinksHTML = '<div class="product-links">' +
+        '<a class="arrow-link" href="contacts.html?product=' + encodeURIComponent(product.name) + '">Запросить подбор под фасад ' + icon('arrowUpRight') + '</a>' +
+        (partner ? '<a class="arrow-link" href="account.html#b2b">Коммерческое предложение в кабинете ' + icon('arrowUpRight') + '</a>' : '<a class="arrow-link" href="partners.html">Стать партнёром ' + icon('arrowUpRight') + '</a>') +
       '</div>';
     var related = DF.products.filter(function (p) { return p.id !== product.id && p.category === product.category; })
       .concat(DF.products.filter(function (p) { return p.id !== product.id && p.category !== product.category; })).slice(0, 3);
@@ -1434,26 +1443,9 @@
           priceHTML +
           '<ul class="product-short-specs">' + product.shortSpecs.map(function (s) { return '<li>' + esc(s) + '</li>'; }).join('') + '</ul>' +
           '<p class="product-info__desc">' + esc(product.description) + '</p>' +
-          '<div class="buy-row">' +
-            '<div class="qty" aria-label="Количество">' +
-              '<button class="qty__btn" type="button" data-qty-action="dec" aria-label="Уменьшить количество">−</button>' +
-              '<input class="qty__input" type="number" id="productQty" value="1" min="1" max="' + Math.max(1, product.stock) + '" inputmode="numeric" aria-label="Количество">' +
-              '<button class="qty__btn" type="button" data-qty-action="inc" aria-label="Увеличить количество">+</button>' +
-            '</div>' +
-            '<button class="btn btn--primary" type="button" data-add-cart="' + product.id + '" data-use-qty="true" data-label="В корзину">' + icon('cartPlus', 'btn__icon') + '<span>В корзину</span></button>' +
-            '<button class="btn btn--outline" type="button" id="buyNowBtn">Купить сразу ' + icon('arrowRight', 'btn__icon') + '</button>' +
-            '<button class="fav-btn' + (fav ? ' is-active' : '') + '" type="button" data-toggle-fav="' + product.id + '" aria-pressed="' + (fav ? 'true' : 'false') + '" aria-label="Добавить в избранное" style="position:static;width:52px;height:52px;background:transparent">' + icon('heart') + '</button>' +
-            '<button class="btn btn--ghost cmp-toggle' + (cmp ? ' is-active' : '') + '" type="button" data-toggle-compare="' + product.id + '" aria-pressed="' + (cmp ? 'true' : 'false') + '">' + icon('compare', 'btn__icon') + '<span data-compare-label>' + (cmp ? 'В сравнении' : 'Сравнить') + '</span></button>' +
-          '</div>' +
-          '<div class="product-perks">' +
-            '<div class="perk">' + icon('truck') + '<span>Доставка по России<br>бесплатно от ' + money(FREE_DELIVERY_FROM) + '</span></div>' +
-            '<div class="perk">' + icon('shield') + '<span>Гарантия<br>до 5 лет</span></div>' +
-            '<div class="perk">' + icon('chat') + '<span>Помощь инженера<br>с подбором и расчётом</span></div>' +
-          '</div>' +
-          '<div class="product-links">' +
-            '<a class="arrow-link" href="contacts.html">Запросить подбор под фасад ' + icon('arrowUpRight') + '</a>' +
-            '<a class="arrow-link" href="kits.html">Готовые комплекты ' + icon('arrowUpRight') + '</a>' +
-          '</div>' +
+          buyRowHTML +
+          perksHTML +
+          productLinksHTML +
         '</div>' +
       '</div>' +
       '<div class="product-sections">' +
@@ -1671,7 +1663,7 @@
     var promoBlock;
     if (details.promoCode && details.promo) {
       var note = details.promoEligible
-        ? esc(details.promoCode) + ' · ' + esc(details.promo.label) + (details.kit && details.discountKind === 'kit' ? ' — уступает скидке комплекта' : '')
+        ? esc(details.promoCode) + ' · ' + esc(details.promo.label)
         : esc(details.promoCode) + ' · ' + esc(details.promo.label) + ' — пока не применён: минимальная сумма заказа ' + money(details.promo.min);
       promoBlock = '<div class="promo-applied' + (details.promoEligible && details.discountKind === 'promo' ? '' : ' promo-applied--off') + '"><span>' + note + '</span><button type="button" data-promo-remove>Убрать</button></div>';
     } else {
@@ -1699,12 +1691,8 @@
       '<h2>Итого</h2>' +
       '<div class="summary-rows">' + rows + '</div>' +
       promoBlock +
-      (details.kit && details.discountKind !== 'kit' && details.discount > 0 && details.kit.discount > details.promoDiscount
-        ? '<p class="summary-note">В корзине собран комплект «' + esc(details.kit.name) + '» — его скидка ' + details.kit.percent + '% выгоднее промокода и применится автоматически, если убрать промокод.</p>'
-        : '') +
       '<p class="summary-note">Бесплатная доставка по России при заказе от ' + money(FREE_DELIVERY_FROM) + '. Самовывоз из Махачкалы — бесплатно.</p>' +
-      '<a class="btn btn--outline btn--block" href="offer.html?cart=1&print=1" target="_blank" rel="noopener">' + icon('download', 'btn__icon') + 'Скачать КП (PDF)</a>' +
-      '<p class="summary-note">Откроется печатная форма коммерческого предложения. В диалоге печати выберите «Сохранить как PDF».</p>' +
+      '<p class="summary-note">Коммерческое предложение формируется в <a class="arrow-link" href="account.html#b2b">личном кабинете</a>.</p>' +
     '</div>';
   }
 
@@ -1752,11 +1740,23 @@
   function authRequiredHTML() {
     return '<section class="auth-required" id="checkout">' +
       '<span class="auth-required__icon" aria-hidden="true">' + icon('lock') + '</span>' +
-      '<h2>Войдите, чтобы оформить заказ</h2>' +
-      '<p>Оформление доступно зарегистрированным клиентам: так вы сможете отслеживать статус заказа, хранить историю покупок и повторять заказы в пару кликов. Регистрация занимает меньше минуты.</p>' +
+      '<h2>Покупка оборудования — для партнёров</h2>' +
+      '<p>Цены и оформление заказа доступны партнёрам Delight Focus. Войдите в личный кабинет и активируйте партнёрский код — после этого в каталоге откроются цены, корзина и коммерческие предложения.</p>' +
       '<div class="auth-required__actions">' +
-        '<a class="btn btn--primary" href="account.html?tab=login&next=cart.html%23checkout">Войти ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
-        '<a class="btn btn--outline" href="account.html?tab=register&next=cart.html%23checkout">Зарегистрироваться</a>' +
+        '<a class="btn btn--primary" href="account.html?tab=login">Войти в личный кабинет ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+        '<a class="btn btn--outline" href="partners.html">Стать партнёром</a>' +
+      '</div>' +
+    '</section>';
+  }
+
+  function partnerRequiredHTML() {
+    return '<section class="auth-required" id="checkout">' +
+      '<span class="auth-required__icon" aria-hidden="true">' + icon('lock') + '</span>' +
+      '<h2>Цены и покупка — для партнёров</h2>' +
+      '<p>Активируйте партнёрский код в личном кабинете — после этого в каталоге откроются партнёрские цены, корзина, заказы и коммерческие предложения. Код выдаёт менеджер после регистрации проекта или заключения договора.</p>' +
+      '<div class="auth-required__actions">' +
+        '<a class="btn btn--primary" href="account.html#b2b">Активировать код в кабинете ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+        '<a class="btn btn--outline" href="partners.html">Стать партнёром</a>' +
       '</div>' +
     '</section>';
   }
@@ -1821,11 +1821,10 @@
         '<div><span>Оплата</span><b>' + esc(order.paymentLabel) + ' · ' + esc(st.label) + '</b></div>' +
       '</div>' +
       '<div class="order-success__actions">' +
-        '<a class="btn btn--primary" href="account.html#orders">Личный кабинет ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
-        '<a class="btn btn--outline" href="offer.html?order=' + encodeURIComponent(order.id) + '&print=1" target="_blank" rel="noopener">' + icon('download', 'btn__icon') + 'КП (PDF)</a>' +
-        '<a class="btn btn--outline" href="docs.html?order=' + encodeURIComponent(order.id) + '&type=invoice">Счёт для оплаты</a>' +
+        '<a class="btn btn--primary" href="account.html#orders">Личный кабинет: заказ и КП ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
         '<a class="btn btn--ghost" href="catalog.html">Продолжить покупки</a>' +
       '</div>' +
+      '<p class="summary-note">Коммерческое предложение и документы по заказу доступны в <a class="arrow-link" href="account.html#orders">личном кабинете</a>.</p>' +
     '</div>';
   }
 
@@ -1834,6 +1833,13 @@
     if (!root) return;
     if (cartUI.placedOrder) {
       root.innerHTML = orderSuccessHTML(cartUI.placedOrder);
+      return;
+    }
+    var partner = partnerInfo();
+    if (!partner) {
+      root.innerHTML = '<div class="cart-head"><span class="eyebrow">Корзина</span><h1 class="h1 cart-head__title">Покупка <em>для партнёров</em></h1>' +
+        '<p class="lead">Цены и заказ оборудования открываются после активации партнёрского кода в личном кабинете.</p></div>' +
+        (state.user ? partnerRequiredHTML() : authRequiredHTML());
       return;
     }
     var details = cartDetails();
@@ -1931,6 +1937,10 @@
     var form = e.currentTarget;
     clearFormErrors(form);
     clearFormStatus(form);
+    if (!partnerInfo()) {
+      setFormStatus(form, 'Покупка оборудования доступна только партнёрам. Активируйте партнёрский код в личном кабинете.', 'error');
+      return;
+    }
     var name = document.getElementById('coName');
     var phone = document.getElementById('coPhone');
     var city = document.getElementById('coCity');
@@ -1982,7 +1992,6 @@
       discountLabel: details.discountLabel,
       discountKind: details.discountKind,
       promo: details.discount > 0 && details.discountKind === 'promo' ? details.promoCode : '',
-      kit: details.discount > 0 && details.discountKind === 'kit' && details.kit ? { id: details.kit.id, name: details.kit.name, percent: details.kit.percent } : null,
       deliveryCost: totals.deliveryCost,
       total: totals.total,
       deliveryMethod: checkoutState.delivery,
@@ -2104,7 +2113,7 @@
   }
 
   function repeatOrder(id) {
-    if (!state.user) return;
+    if (!state.user || !partnerInfo()) return;
     var order = getOrders().filter(function (o) { return o.id === id && o.email === state.user.email; })[0];
     if (!order) return;
     var res = addItemsToCart(order.items.map(function (it) { return { id: it.id, qty: it.qty }; }));
@@ -2117,7 +2126,7 @@
     var u = state.user;
     return '<section class="account-panel' + (tab === 'profile' ? ' is-active' : '') + '" data-account-panel="profile">' +
       '<div class="panel">' +
-        '<div class="panel-head"><div><h2>Профиль</h2><p>Контактные данные для оформления заказов и связи с вами.</p></div></div>' +
+        '<div class="panel-head"><div><h2>Профиль</h2><p>Контактные данные для связи с вами и оформления партнёрских заказов.</p></div></div>' +
         '<form id="profileForm" novalidate>' +
           '<div class="form-grid">' +
             fieldHTML('pfName', 'Имя и фамилия', 'text', u.name, true, 'autocomplete="name"') +
@@ -2142,11 +2151,17 @@
   }
 
   function ordersPanelHTML(tab, orders) {
-    var body = orders.length
-      ? orders.map(orderCardHTML).join('')
-      : '<div class="account-empty"><h3>Заказов пока нет</h3><p>Выберите оборудование в каталоге — после оформления заказ появится здесь вместе с составом и статусом оплаты.</p><a class="btn btn--primary" href="catalog.html">Перейти в каталог ' + icon('arrowUpRight', 'btn__icon') + '</a></div>';
+    var p = partnerInfo();
+    var body;
+    if (!p) {
+      body = '<div class="account-empty"><h3>Заказы доступны партнёрам</h3><p>Покупка оборудования и история заказов открываются после активации партнёрского кода. В кабинете появятся цены, корзина, заказы и коммерческие предложения.</p><div class="empty-state__actions"><a class="btn btn--primary" href="account.html#b2b">Активировать код в кабинете ' + icon('arrowUpRight', 'btn__icon') + '</a><a class="arrow-link" href="partners.html">Стать партнёром ' + icon('arrowUpRight') + '</a></div></div>';
+    } else {
+      body = orders.length
+        ? orders.map(orderCardHTML).join('')
+        : '<div class="account-empty"><h3>Заказов пока нет</h3><p>Выберите оборудование в каталоге — после оформления заказ появится здесь вместе с составом, статусом оплаты и документами.</p><a class="btn btn--primary" href="catalog.html">Перейти в каталог ' + icon('arrowUpRight', 'btn__icon') + '</a></div>';
+    }
     return '<section class="account-panel' + (tab === 'orders' ? ' is-active' : '') + '" data-account-panel="orders">' +
-      '<div class="panel-head panel-head--flush"><div><h2>Мои заказы</h2><p>История заказов, состав и статусы оплаты.</p></div></div>' +
+      '<div class="panel-head panel-head--flush"><div><h2>Мои заказы</h2><p>История заказов, состав, статусы оплаты и коммерческие предложения для партнёров.</p></div></div>' +
       body +
     '</section>';
   }
@@ -2157,7 +2172,7 @@
       ? '<div class="product-grid">' + favs.map(productCardHTML).join('') + '</div>'
       : '<div class="account-empty"><h3>В избранном пусто</h3><p>Нажимайте на сердечко в карточке товара, чтобы сохранить оборудование и вернуться к нему позже.</p><a class="btn btn--primary" href="catalog.html">Перейти в каталог ' + icon('arrowUpRight', 'btn__icon') + '</a></div>';
     return '<section class="account-panel' + (tab === 'favorites' ? ' is-active' : '') + '" data-account-panel="favorites">' +
-      '<div class="panel-head panel-head--flush"><div><h2>Избранное</h2><p>Оборудование, которое вы отметили. Цены и наличие всегда актуальны.</p></div></div>' +
+      '<div class="panel-head panel-head--flush"><div><h2>Избранное</h2><p>Оборудование, которое вы отметили. Цены и покупка доступны партнёрам после активации кода.</p></div></div>' +
       body +
     '</section>';
   }
@@ -2165,7 +2180,7 @@
   function b2bPanelHTML(tab) {
     var p = partnerInfo();
     var orders = userOrders();
-    var head = '<div class="panel-head panel-head--flush"><div><h2>B2B-раздел</h2><p>Партнёрский прайс, персональные скидки, счета и закрывающие документы, повторный заказ.</p></div></div>';
+    var head = '<div class="panel-head panel-head--flush"><div><h2>B2B-раздел</h2><p>Партнёрский прайс, персональные скидки, коммерческие предложения, счета и закрывающие документы, повторный заказ.</p></div></div>';
     if (!p) {
       var codes = Object.keys(DF.partnerCodes || {}).map(function (code) {
         var c = DF.partnerCodes[code];
@@ -2175,7 +2190,7 @@
         '<div class="b2b-lock">' +
           '<span class="b2b-lock__icon" aria-hidden="true">' + icon('building') + '</span>' +
           '<h3>Активируйте партнёрский доступ</h3>' +
-          '<p>Введите партнёрский код, который выдаёт менеджер после заключения договора или регистрации проекта. После активации цены в каталоге и корзине пересчитаются по партнёрскому прайсу, а в заказах появятся документы.</p>' +
+          '<p>Введите партнёрский код, который выдаёт менеджер после заключения договора или регистрации проекта. После активации в каталоге и корзине появятся цены по партнёрскому прайсу, а в кабинете — коммерческие предложения, заказы и документы по ним.</p>' +
           '<form id="partnerActivateForm" class="b2b-form" novalidate>' +
             '<div class="field"><label for="partnerCodeInput">Партнёрский код <span class="req">*</span></label>' +
               '<div class="b2b-form__row"><input class="input" id="partnerCodeInput" name="code" type="text" autocomplete="off" spellcheck="false" placeholder="Например, FOCUS-B2B" maxlength="24"><button class="btn btn--primary" type="submit">Активировать</button></div>' +
@@ -2210,9 +2225,16 @@
         '<div class="b2b-card__main">' +
           '<span class="eyebrow eyebrow--accent">Партнёрский доступ активен</span>' +
           '<h3>Код <code>' + esc(p.code) + '</code> · скидка <em>−' + p.discount + '%</em></h3>' +
-          '<p>' + esc(p.label || 'Партнёр') + '. Скидка действует на весь каталог и суммируется с комплектами только по правилу большей скидки. С ' + esc(formatDateLong(p.since || new Date().toISOString())) + '</p>' +
+          '<p>' + esc(p.label || 'Партнёр') + '. Скидка действует на весь каталог оборудования и на итог корзины. С ' + esc(formatDateLong(p.since || new Date().toISOString())) + '</p>' +
         '</div>' +
         '<div class="b2b-card__side"><button class="btn btn--ghost btn--sm" type="button" data-partner-off>Отключить партнёрский прайс</button><span class="mono">Демо-режим · без серверной проверки</span></div>' +
+      '</div>' +
+      '<div class="panel b2b-kp"><div class="panel-head"><div><h3>Коммерческое предложение</h3><p>КП формируется здесь, в личном кабинете: по составу корзины или по любому оформленному заказу. Печатный шаблон с реквизитами — сохраняется в PDF через диалог печати браузера.</p></div></div>' +
+        '<div class="b2b-kp__actions">' +
+          '<a class="btn btn--primary" href="offer.html?cart=1&print=1" target="_blank" rel="noopener">' + icon('download', 'btn__icon') + 'Сформировать КП по корзине</a>' +
+          '<a class="btn btn--outline" href="cart.html">Открыть корзину ' + icon('arrowUpRight', 'btn__icon') + '</a>' +
+        '</div>' +
+        '<p class="summary-note">КП по конкретному заказу — кнопка «КП» в разделе «Мои заказы» и в «Документах по заказам» ниже.</p>' +
       '</div>' +
       '<div class="panel"><div class="panel-head"><div><h3>Партнёрский прайс</h3><p>Цены, которые применяются в каталоге и корзине, пока активен доступ.</p></div></div>' +
         '<div class="table-scroll"><table class="b2b-table"><thead><tr><th>Товар</th><th>Категория</th><th>Розница</th><th>Ваша цена</th><th>Выгода</th></tr></thead><tbody>' + priceRows + '</tbody></table></div>' +
@@ -2242,6 +2264,7 @@
     user.partner = { code: code, discount: info.discount, label: info.label, since: new Date().toISOString() };
     saveUsers(users);
     state.user = user;
+    refreshHeaderActions();
     syncCompareUI();
     renderAccountPage('b2b');
     toast('Партнёрский доступ активирован: скидка ' + info.discount + '% на весь каталог');
@@ -2254,6 +2277,8 @@
     delete user.partner;
     saveUsers(users);
     state.user = user;
+    refreshHeaderActions();
+    syncCompareUI();
     renderAccountPage('b2b');
     toast('Партнёрский прайс отключён');
   }
@@ -2261,10 +2286,16 @@
   function dashboardHTML(tab) {
     var user = state.user;
     if (!user) return '';
-    var orders = userOrders();
+    var p = partnerInfo();
+    var orders = p ? userOrders() : [];
     var ordersSum = orders.reduce(function (sum, o) { return sum + (Number(o.total) || 0); }, 0);
     var favCount = state.favorites.length;
-    var p = partnerInfo();
+    var statsHTML = p
+      ? '<div class="account-stat"><b>' + orders.length + '</b><span>' + plural(orders.length, ['заказ', 'заказа', 'заказов']) + '</span></div>' +
+        '<div class="account-stat"><b>' + money(ordersSum) + '</b><span>сумма заказов</span></div>' +
+        '<div class="account-stat"><b>' + favCount + '</b><span>в избранном</span></div>'
+      : '<div class="account-stat"><b>' + favCount + '</b><span>в избранном</span></div>' +
+        '<div class="account-stat"><b>Гость</b><span>партнёрский доступ не активирован</span></div>';
     var navBtn = function (id, label, count) {
       return '<button class="account-nav__btn' + (tab === id ? ' is-active' : '') + '" type="button" data-account-tab="' + id + '"' + (tab === id ? ' aria-current="true"' : '') + '>' + label + '<span>' + count + '</span></button>';
     };
@@ -2286,11 +2317,7 @@
           '</nav>' +
         '</aside>' +
         '<div class="account-main">' +
-          '<div class="account-stats">' +
-            '<div class="account-stat"><b>' + orders.length + '</b><span>' + plural(orders.length, ['заказ', 'заказа', 'заказов']) + '</span></div>' +
-            '<div class="account-stat"><b>' + money(ordersSum) + '</b><span>сумма заказов</span></div>' +
-            '<div class="account-stat"><b>' + favCount + '</b><span>в избранном</span></div>' +
-          '</div>' +
+          '<div class="account-stats">' + statsHTML + '</div>' +
           profilePanelHTML(tab) +
           ordersPanelHTML(tab, orders) +
           favoritesPanelHTML(tab) +
@@ -2309,7 +2336,7 @@
   }
 
   function registerFormHTML() {
-    return '<div class="auth-form__head"><h2>Создать аккаунт</h2><p>Один аккаунт — для заказов, избранного и истории покупок.</p></div>' +
+    return '<div class="auth-form__head"><h2>Создать аккаунт</h2><p>Один аккаунт — для избранного, а после активации партнёрского кода — для заказов, КП и документов.</p></div>' +
       '<div class="field"><label for="regName">Имя и фамилия <span class="req">*</span></label><input class="input" id="regName" name="name" type="text" autocomplete="name" placeholder="Иван Петров"><span class="field__error" role="alert"></span></div>' +
       '<div class="form-grid">' +
         '<div class="field"><label for="regEmail">E-mail <span class="req">*</span></label><input class="input" id="regEmail" name="email" type="email" autocomplete="email" placeholder="name@company.ru"><span class="field__error" role="alert"></span></div>' +
@@ -2328,9 +2355,9 @@
       '<aside class="auth-aside">' +
         '<span class="eyebrow eyebrow--accent">Личный кабинет</span>' +
         '<h1 class="auth-aside__title">Свет <em>под контролем</em></h1>' +
-        '<p>Личный кабинет Delight Focus — история заказов и статусы оплаты, сохранённые контакты, избранное оборудование и быстрый повторный заказ.</p>' +
+        '<p>Личный кабинет Delight Focus — избранное оборудование, а для партнёров — партнёрский прайс, заказы, коммерческие предложения и закрывающие документы.</p>' +
         '<ul class="auth-list">' +
-          ['История заказов и статусы оплаты', 'Избранное оборудование для вашего объекта', 'Повторный заказ в пару кликов', 'Персональные условия для партнёров и проектировщиков'].map(function (t) { return '<li>' + icon('check') + '<span>' + t + '</span></li>'; }).join('') +
+          ['Избранное оборудование для вашего объекта', 'Партнёрский прайс и коммерческие предложения — для партнёров', 'Заказы, счета, спецификации и УПД', 'Повторный заказ в пару кликов'].map(function (t) { return '<li>' + icon('check') + '<span>' + t + '</span></li>'; }).join('') +
         '</ul>' +
         '<span class="mono">DF · Client area · ' + esc(DF.brand.city) + '</span>' +
       '</aside>' +
@@ -2610,69 +2637,6 @@
   }
 
   /* ========================================================================
-     Готовые комплекты
-     ======================================================================== */
-
-  function kitPricing(kit) {
-    var retail = 0, total = 0;
-    kit.items.forEach(function (it) {
-      var p = getProduct(it.id);
-      if (!p) return;
-      retail += p.price * it.qty;
-      total += unitPrice(p) * it.qty;
-    });
-    var price = Math.round(total * (1 - kit.discount / 100));
-    return { retail: retail, total: total, price: price, saving: Math.max(0, retail - price) };
-  }
-
-  function kitCardHTML(kit, opts) {
-    opts = opts || {};
-    var pr = kitPricing(kit);
-    var itemsHTML = kit.items.map(function (it) {
-      var p = getProduct(it.id);
-      if (!p) return '';
-      return '<li><a href="product.html?id=' + p.id + '">' + esc(p.name) + '</a><span>× ' + it.qty + '</span><b class="mono">' + money(unitPrice(p) * it.qty) + '</b></li>';
-    }).join('');
-    var img = '<div class="kit-card__media"><img src="' + kit.image + '" alt="' + esc(kit.name) + ' — пример объекта" loading="lazy" width="720" height="480"><span class="kit-card__badge">' + esc(kit.badge) + '</span><span class="kit-card__discount">−' + kit.discount + '%</span></div>';
-    var title = opts.compact
-      ? '<a href="kits.html#kit-' + kit.id + '">' + esc(kit.name) + '</a>'
-      : esc(kit.name);
-    var suits = opts.compact ? '' : '<div class="kit-card__suits">' + kit.suits.map(function (s) { return '<span class="chip chip--static">' + esc(s) + '</span>'; }).join('') + '</div>';
-    return '<article class="kit-card' + (opts.compact ? ' kit-card--compact' : '') + (opts.highlight ? ' is-highlight' : '') + '"' + (opts.compact ? '' : ' id="kit-' + kit.id + '"') + ' data-kit="' + kit.id + '">' +
-      img +
-      '<div class="kit-card__body">' +
-        '<h3 class="kit-card__title">' + title + '</h3>' +
-        '<p class="kit-card__tagline">' + esc(kit.tagline) + '</p>' +
-        (opts.compact ? '' : '<p class="kit-card__desc">' + esc(kit.description) + '</p>') +
-        suits +
-        '<ul class="kit-card__items">' + itemsHTML + '</ul>' +
-        '<div class="kit-card__price">' +
-          '<div class="kit-card__price-main"><span class="kit-card__price-label">Цена комплекта</span><b>' + money(pr.price) + '</b>' +
-            '<small>розница ' + money(pr.retail) + ' · выгода ' + money(pr.saving) + '</small></div>' +
-          '<button class="btn btn--primary btn--sm" type="button" data-add-kit="' + kit.id + '">' + icon('cartPlus', 'btn__icon') + '<span>В корзину комплектом</span></button>' +
-        '</div>' +
-      '</div>' +
-    '</article>';
-  }
-
-  function addKitToCart(id) {
-    var kit = getKit(id);
-    if (!kit) return;
-    var res = addItemsToCart(kit.items);
-    if (!res.added) { toast('Комплект «' + kit.name + '» уже в корзине'); return; }
-    toast('Комплект «' + kit.name + '» добавлен в корзину' + (res.limited ? ' (часть позиций — в пределах наличия)' : '') + '. Скидка ' + kit.discount + '% применится автоматически.');
-  }
-
-  function initKitsPage() {
-    var host = document.getElementById('kitsList');
-    if (!host) return;
-    var hash = window.location.hash.replace('#', '').replace(/^kit-/, '');
-    host.innerHTML = (DF.kits || []).map(function (k) { return kitCardHTML(k, { highlight: k.id === hash }); }).join('');
-    initReveal(host);
-  }
-
-
-  /* ========================================================================
      Сравнение товаров: страница
      ======================================================================== */
 
@@ -2710,20 +2674,20 @@
         '<img class="compare-head__img" src="' + p.image + '" alt="' + esc(p.name) + '" width="280" height="180">' +
         '<a class="compare-head__name" href="product.html?id=' + p.id + '">' + esc(p.name) + '</a>' +
         '<span class="compare-head__cat">' + esc(p.category) + '</span>' +
-        '<div class="compare-head__price"><b>' + money(price) + '</b>' + (price !== p.price ? '<small>розница ' + money(p.price) + '</small>' : '') + '</div>' +
+        (partner ? '<div class="compare-head__price"><b>' + money(price) + '</b>' + (price !== p.price ? '<small>розница ' + money(p.price) + '</small>' : '') + '</div>' : '') +
         '<div class="compare-head__actions">' +
-          '<button class="btn btn--primary btn--sm btn--block" type="button" data-add-cart="' + p.id + '">' + icon('cartPlus', 'btn__icon') + '<span>В корзину</span></button>' +
+          (partner ? '<button class="btn btn--primary btn--sm btn--block" type="button" data-add-cart="' + p.id + '">' + icon('cartPlus', 'btn__icon') + '<span>В корзину</span></button>' : '') +
           '<button class="link-btn" type="button" data-compare-remove="' + p.id + '">Убрать из сравнения</button>' +
         '</div>' +
       '</th>';
     }).join('');
-    var priceRow = rowHTML('Цена', products.map(function (p) { return unitPrice(p) + '|' + p.price; }), products.map(function (p) {
+    var priceRow = partner ? rowHTML('Цена', products.map(function (p) { return unitPrice(p) + '|' + p.price; }), products.map(function (p) {
       var price = unitPrice(p);
-      return '<b class="compare-price">' + money(price) + '</b>' + (price !== p.price ? ' <small class="compare-old">' + money(p.price) + '</small>' : '') + (partner ? '' : '<span class="compare-unit">за шт. с НДС</span>');
-    }));
-    var stockRow = rowHTML('Наличие', products.map(function (p) { return p.stock > 0 ? 'in:' + p.stock : 'order'; }), products.map(function (p) {
+      return '<b class="compare-price">' + money(price) + '</b>' + (price !== p.price ? ' <small class="compare-old">' + money(p.price) + '</small>' : '');
+    })) : '';
+    var stockRow = partner ? rowHTML('Наличие', products.map(function (p) { return p.stock > 0 ? 'in:' + p.stock : 'order'; }), products.map(function (p) {
       return p.stock > 0 ? '<span class="compare-in">В наличии: ' + p.stock + ' шт.</span>' : '<span class="compare-order">Под заказ</span>';
-    }));
+    })) : '';
     var catRow = rowHTML('Категория', products.map(function (p) { return p.category; }), products.map(function (p) { return esc(p.category); }));
     var shortRow = rowHTML('Кратко', products.map(function (p) { return (p.shortSpecs || []).join(' · '); }), products.map(function (p) { return esc((p.shortSpecs || []).join(' · ')); }));
     var specRows = labels.map(function (label) {
@@ -2744,7 +2708,7 @@
         '<thead><tr><th class="compare-table__corner" scope="col">Характеристика</th>' + heads + '</tr></thead>' +
         '<tbody>' + priceRow + stockRow + catRow + shortRow + specRows + '</tbody>' +
       '</table></div>' +
-      '<p class="compare-note">Строки, где товары отличаются, отмечены медной меткой. Кнопка «Только отличия» скрывает совпадающие характеристики. Цены указаны с НДС' + (partner ? '; для вас действует партнёрский прайс −' + partner.discount + '%' : '') + '.</p>';
+      '<p class="compare-note">Строки, где товары отличаются, отмечены медной меткой. Кнопка «Только отличия» скрывает совпадающие характеристики.' + (partner ? ' Цены указаны с НДС; для вас действует партнёрский прайс −' + partner.discount + '%.' : ' Цены и покупка доступны партнёрам после активации партнёрского кода в <a class="arrow-link" href="account.html#b2b">личном кабинете</a>.') + '</p>';
   }
 
   function initComparePage() {
@@ -2764,6 +2728,7 @@
      ======================================================================== */
 
   function buyProjectEquipment(id) {
+    if (!partnerInfo()) { toast('Покупка оборудования доступна партнёрам'); return; }
     var project = getProject(id);
     if (!project) return;
     var list = (project.equipment || []).map(function (pid) { return { id: pid, qty: 1 }; });
@@ -2811,7 +2776,6 @@
     var metaDesc = document.querySelector('meta[name="description"]');
     if (metaDesc) metaDesc.setAttribute('content', project.title + ', ' + project.city + ': задача, решение, оборудование и результат архитектурной подсветки фасада. Фото до и после.');
     var equipment = (project.equipment || []).map(getProduct).filter(Boolean);
-    var kit = project.kit ? getKit(project.kit) : null;
     var others = DF.projects.filter(function (p) { return p.id !== project.id; }).slice(0, 3);
     var facts = [['Тип подсветки', project.type], ['Цветовая температура', project.temp]].concat(project.facts || []).concat([['Город', project.city], ['Год', String(project.year)]]);
     var factsHTML = facts.map(function (f) { return '<div class="case-fact"><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>'; }).join('');
@@ -2880,18 +2844,18 @@
       '<section class="section section--tight section--band">' +
         '<div class="container">' +
           '<div class="section-head">' +
-            '<div class="section-head__main"><span class="section-head__index">Оборудование проекта</span><h2 class="h2 section-head__title">Купить оборудование <em>из этого проекта</em></h2><p class="section-head__desc">Те же светильники, блоки питания и управление, что работают на объекте. Добавьте весь комплект в корзину или соберите свой под другой фасад.</p></div>' +
-            '<div class="section-head__aside"><button class="btn btn--primary" type="button" data-buy-project="' + project.id + '">' + icon('cartPlus', 'btn__icon') + '<span>Купить оборудование из проекта</span></button></div>' +
+            '<div class="section-head__main"><span class="section-head__index">Оборудование проекта</span><h2 class="h2 section-head__title">Техника <em>этого объекта</em></h2><p class="section-head__desc">Те же светильники, блоки питания и управление, что работают на объекте. Состав и расчёт под ваш фасад подготовит инженер.</p></div>' +
+            '<div class="section-head__aside">' + (partnerInfo()
+              ? '<button class="btn btn--primary" type="button" data-buy-project="' + project.id + '">' + icon('cartPlus', 'btn__icon') + '<span>Добавить оборудование в корзину</span></button>'
+              : '<a class="btn btn--primary" href="contacts.html?project=' + encodeURIComponent(project.title) + '">Запросить подбор ' + icon('arrowUpRight', 'btn__icon') + '</a>') + '</div>' +
           '</div>' +
           '<div class="product-grid">' + equipment.map(productCardHTML).join('') + '</div>' +
           '<div class="case-links">' +
             '<a class="arrow-link" href="contacts.html?project=' + encodeURIComponent(project.title) + '">Обсудить похожий проект ' + icon('arrowUpRight') + '</a>' +
-            '<a class="arrow-link" href="kits.html">Готовые комплекты ' + icon('arrowUpRight') + '</a>' +
+            '<a class="arrow-link" href="catalog.html">Каталог оборудования ' + icon('arrowUpRight') + '</a>' +
           '</div>' +
         '</div>' +
       '</section>' +
-
-      (kit ? '<section class="section section--tight"><div class="container"><div class="section-head"><div class="section-head__main"><span class="section-head__index">Комплект под фасад</span><h2 class="h2 section-head__title">Готовый комплект <em>для похожего объекта</em></h2></div><div class="section-head__aside"><a class="arrow-link" href="kits.html#kit-' + kit.id + '">Все комплекты ' + icon('arrowUpRight') + '</a></div></div>' + kitCardHTML(kit, { compact: false }) + '</div></section>' : '') +
 
       '<section class="section section--tight">' +
         '<div class="container">' +
@@ -3019,6 +2983,15 @@
   function initOfferPage() {
     var root = document.getElementById('offerRoot');
     if (!root) return;
+    var partner = partnerInfo();
+    if (!partner) {
+      root.innerHTML = '<div class="doc-page"><div class="empty-state" style="padding:70px 0">' +
+        '<h3>Коммерческое предложение — в личном кабинете</h3>' +
+        '<p>КП формируется в B2B-разделе личного кабинета партнёра: по составу корзины или по оформленному заказу.</p>' +
+        '<div class="empty-state__actions"><a class="btn btn--primary" href="' + (state.user ? 'account.html#b2b' : 'account.html?tab=login') + '">' + (state.user ? 'Личный кабинет · B2B' : 'Войти в личный кабинет') + '</a><a class="arrow-link" href="partners.html">Стать партнёром ' + icon('arrowUpRight') + '</a></div>' +
+      '</div></div>';
+      return;
+    }
     var offer = null;
     var orderParam = qsParam('order');
     if (orderParam) {
@@ -3030,7 +3003,7 @@
     if (!offer) {
       root.innerHTML = '<div class="doc-page"><div class="empty-state" style="padding:70px 0">' +
         '<h3>Не удалось сформировать предложение</h3>' +
-        '<p>' + (orderParam ? 'Заказ не найден или оформлен под другим аккаунтом. Войдите в личный кабинет и откройте документ из раздела «Мои заказы».' : 'Корзина пуста — добавьте оборудование в каталоге, и мы соберём коммерческое предложение автоматически.') + '</p>' +
+        '<p>' + (orderParam ? 'Заказ не найден или оформлен под другим аккаунтом. Откройте документ из раздела «Мои заказы» в личном кабинете.' : 'Корзина пуста — добавьте оборудование в каталоге, и КП сформируется автоматически.') + '</p>' +
         '<div class="empty-state__actions"><a class="btn btn--primary" href="' + (orderParam ? 'account.html#orders' : 'catalog.html') + '">' + (orderParam ? 'В личный кабинет' : 'В каталог') + '</a></div>' +
       '</div></div>';
       return;
@@ -3373,6 +3346,7 @@
 
     t = e.target.closest('[data-add-cart]');
     if (t) {
+      if (!partnerInfo()) { toast('Цены и покупка доступны партнёрам после активации партнёрского кода'); return; }
       var qty = 1;
       if (t.getAttribute('data-use-qty') === 'true') {
         var qtyInput = document.getElementById('productQty');
@@ -3413,9 +3387,6 @@
       t.setAttribute('aria-pressed', on ? 'true' : 'false');
       return;
     }
-
-    t = e.target.closest('[data-add-kit]');
-    if (t) { addKitToCart(t.getAttribute('data-add-kit')); return; }
 
     t = e.target.closest('[data-buy-project]');
     if (t) { buyProjectEquipment(t.getAttribute('data-buy-project')); return; }
@@ -3522,7 +3493,6 @@
     else if (PAGE === 'account') initAccountPage();
     else if (PAGE === 'contacts') initContactsPage();
     else if (PAGE === 'partners') bindLeadForm(document.getElementById('partnerForm'), 'Партнёрская заявка');
-    else if (PAGE === 'kits') initKitsPage();
     else if (PAGE === 'compare') initComparePage();
     else if (PAGE === 'case') initCasePage();
     else if (PAGE === 'offer') initOfferPage();
